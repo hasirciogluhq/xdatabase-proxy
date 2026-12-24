@@ -96,7 +96,7 @@ Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS),
 
 If publishing fails nothing is public. Re-run the failed jobs, or start `publish.yaml` by hand with the tag selected as the ref. To choose a version yourself, add the footer `Release-As: X.Y.Z` to a commit.
 
-One-time setting: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests". GitHub starts no CI for a pull request made by a workflow; close and reopen the release pull request to run it. `publish.yaml` runs CI in any case.
+One-time setting: the tag ruleset of this repository lets only administrators and maintainers create tags, so release-please needs a token of one. Create a fine-grained personal access token for this repository with read and write access to Contents, Issues and Pull requests, and save it as the Actions secret `RELEASE_PLEASE_TOKEN`. CI then also runs on the release pull request. Without the secret the workflow falls back to `GITHUB_TOKEN`, which works only if tag creation is not restricted and Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" is on.
 
 Version numbers in the docs stand between `x-release-please-start-version` and `x-release-please-end` comments. Only the first `X.Y.Z` on each line inside is replaced, so keep IP addresses out of these blocks.
 

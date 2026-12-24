@@ -2,7 +2,7 @@
 
 ![xdatabase-proxy banner](static/images/banner-en.jpeg)
 
-A small, dependency-light database connection router for PostgreSQL (and compatibles), Redis, ClickHouse, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
+A small database connection router written in Rust, for PostgreSQL (and compatibles), Redis, ClickHouse, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
 
 ```
 postgresql://user.<deployment>[.pool]@proxy:5432/db
@@ -138,13 +138,28 @@ Certificates are re-checked every 6 hours and hot-swapped, so cert-manager rotat
 
 ## Development
 
+rustup installs the Rust version in `rust-toolchain.toml` by itself.
+
 ```bash
-cargo test
+cargo test                  # unit, property and integration tests
+cargo clippy --all-targets -- -D warnings
+cargo kani                  # proofs for the parsers
 scripts/dev-run.sh          # proxy on :6432 → postgres on localhost:5432
+scripts/e2e.sh              # real databases in Docker
 scripts/local-deploy.sh     # build, load and deploy to a local cluster
 ```
 
-CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, ClickHouse and MongoDB. Releases are made by [release-please](https://github.com/googleapis/release-please): merging its pull request on `main` tags the version and publishes the multi-arch image (SBOM + provenance) and the GitHub release.
+CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, ClickHouse and MongoDB.
+
+## Releases
+
+`main` is the only long-lived branch, and [release-please](https://github.com/googleapis/release-please) manages every release from it:
+
+1. Pull requests with [Conventional Commit](https://www.conventionalcommits.org) messages (`fix:`, `feat:`, `feat!:`) are merged into `main`.
+2. release-please keeps a release pull request open with the next version and `CHANGELOG.md`.
+3. Merging it tags the version, runs the full CI, publishes the multi-arch image (SBOM + provenance) and then the GitHub release.
+
+Details: [docs/development.md](docs/development.md).
 
 ## License
 

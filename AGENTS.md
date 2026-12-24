@@ -97,7 +97,7 @@ WORKFLOW RULES FOR EVERY CHANGE
 4. Run cargo fmt, clippy and the tests before finishing, and cargo kani when a parser changed.
 5. Do not commit or push unless the user asks.
 
-Branches: development is the working branch, main is released. release-please keeps a release pull request open on main; merging it creates the v tag, the image and the GitHub release. Version numbers in README and docs that it must update stand between x-release-please markers.
+Branches: main is the only long-lived branch. Changes reach it through pull requests from short-lived branches. release-please keeps a release pull request open on main; merging it creates the v tag, the image and the GitHub release. Version numbers in README and docs that it must update stand between x-release-please markers.
 Image names in static/images are banner-en.jpeg, banner-tr.jpeg, banner-default.jpeg and psql-tls-connection.png. Use descriptive lowercase names with hyphens for new files.
 
 PUBLISHING

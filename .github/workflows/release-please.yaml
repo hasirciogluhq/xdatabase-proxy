@@ -24,6 +24,7 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@v5
         with:
+          target-branch: main
           # GITHUB_TOKEN may not create tags where a ruleset restricts them, and
           # its pull requests start no CI. See docs/development.md.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}

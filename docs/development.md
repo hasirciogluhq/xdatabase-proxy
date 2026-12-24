@@ -71,7 +71,7 @@ Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS),
 
 ## CI
 
-`ci.yaml` runs on pushes and pull requests to main and development, and is called by `publish.yaml` for releases. Jobs run in parallel:
+`ci.yaml` runs on pushes to main and on pull requests to main, and is called by `publish.yaml` for releases. Jobs run in parallel:
 
 | Job | Does |
 | --- | --- |
@@ -89,10 +89,9 @@ Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS),
 
 [release-please](https://github.com/googleapis/release-please) does the bookkeeping. Commits follow [Conventional Commits](https://www.conventionalcommits.org): `fix:` and `deps:` lead to a patch version, `feat:` to a minor and `!` or `BREAKING CHANGE:` to a major one.
 
-1. Merge `development` into `main` (a merge commit, not a squash, so the single commits are seen). `release-please.yaml` opens or updates a release pull request with the next version in `Cargo.toml`, `Cargo.lock` and the docs, and the new `CHANGELOG.md` section.
+1. Merge a pull request into `main`. With a squash merge its title becomes the commit message, so it must be a Conventional Commit. `release-please.yaml` opens or updates a release pull request with the next version in `Cargo.toml`, `Cargo.lock` and the docs, and the new `CHANGELOG.md` section.
 2. Merge that pull request. It creates the tag and a draft GitHub release, then calls `publish.yaml`.
 3. `publish.yaml` runs the whole CI. Only if it passes does it push `ghcr.io/hasirciogluhq/xdatabase-proxy` with the tags `X.Y.Z`, `X.Y` and `latest`, with SBOM and provenance, and make the release public.
-4. Merge `main` back into `development`.
 
 If publishing fails nothing is public. Re-run the failed jobs, or start `publish.yaml` by hand with the tag selected as the ref. To choose a version yourself, add the footer `Release-As: X.Y.Z` to a commit.
 
@@ -102,7 +101,7 @@ Version numbers in the docs stand between `x-release-please-start-version` and `
 
 ## Branches
 
-`development` is the working branch; `main` is released. Merge development into main for a release.
+`main` is the only long-lived branch. Work happens on short-lived branches that are merged into it by pull request.
 
 ## Documentation
 

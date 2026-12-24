@@ -16,11 +16,11 @@ rustup installs the Rust version in `rust-toolchain.toml` by itself. Project lay
 ## Workflow
 
 1. Open an issue for larger changes so we can agree on the approach.
-2. Branch from `development` (`feature/...` or `fix/...`).
+2. Branch from `main` (`feature/...` or `fix/...`).
 3. Keep the change small and simple. Prefer the standard library and well-maintained crates over hand-written TLS or Kubernetes code.
 4. Add or update tests. Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`, and `cargo kani` when a parser changed.
 5. Update `docs/`, and `AGENTS.md` if layout, commands or variables changed.
-6. Open a pull request against `development`. CI must pass.
+6. Open a pull request against `main`. CI must pass.
 
 ## Commit messages
 

@@ -78,7 +78,7 @@ Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS),
 | test | rustfmt, Clippy, `cargo test` |
 | kani | Proofs for the parsers |
 | audit | `cargo audit` |
-| manifests | Kustomize rendering of every variant |
+| manifests | Kustomize rendering of the production variants |
 | binaries | Static linux/amd64 and linux/arm64 binaries, used by the next two jobs and by `publish.yaml` |
 | image | Binary packaged with `--build-arg SRC=prebuilt`, Trivy scan |
 | e2e | `scripts/e2e.sh`, one job per database |

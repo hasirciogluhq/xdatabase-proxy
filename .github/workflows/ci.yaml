@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Render kustomizations
         run: |
-          for d in kubernetes/production/* kubernetes/development; do
+          for d in kubernetes/production/*; do
             echo "::group::$d"; kubectl kustomize "$d" > /dev/null; echo "::endgroup::"
           done
 

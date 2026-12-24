@@ -13,6 +13,10 @@ pub enum DatabaseType {
     /// Username routing (the proxy terminates TLS if the client uses it) and SNI.
     Redis,
     Clickhouse,
+    /// Login based. The three differ in how the proxy introduces itself.
+    Mysql,
+    Mariadb,
+    Tidb,
     /// No username is available before authentication, so only SNI routes these.
     Mongodb,
     Tls,
@@ -28,9 +32,14 @@ impl DatabaseType {
             }
             "redis" => Self::Redis,
             "clickhouse" => Self::Clickhouse,
+            "mysql" => Self::Mysql,
+            "mariadb" => Self::Mariadb,
+            "tidb" => Self::Tidb,
             "mongodb" => Self::Mongodb,
             "tls" => Self::Tls,
-            _ => bail!("unsupported DATABASE_TYPE {s:?} (postgresql, mongodb, redis, clickhouse, tls)"),
+            _ => bail!(
+                "unsupported DATABASE_TYPE {s:?} (postgresql, mysql, mariadb, tidb, mongodb, redis, clickhouse, tls)"
+            ),
         })
     }
 
@@ -40,6 +49,7 @@ impl DatabaseType {
             Self::Postgresql => "postgresql",
             Self::Redis => "redis",
             Self::Clickhouse => "clickhouse",
+            Self::Mysql | Self::Mariadb | Self::Tidb => "mysql",
             Self::Mongodb => "mongodb",
             Self::Tls => "tls",
         }
@@ -50,7 +60,7 @@ impl DatabaseType {
     /// established, so it is routed by SNI.
     pub const fn default_routing(self) -> &'static [Strategy] {
         match self {
-            Self::Postgresql => &[Strategy::Username],
+            Self::Postgresql | Self::Mysql | Self::Mariadb | Self::Tidb => &[Strategy::Username],
             Self::Redis | Self::Clickhouse => &[Strategy::Username, Strategy::Sni],
             Self::Mongodb | Self::Tls => &[Strategy::Sni],
         }
@@ -58,6 +68,15 @@ impl DatabaseType {
 
     const fn sni_only(self) -> bool {
         matches!(self, Self::Mongodb | Self::Tls)
+    }
+
+    const fn is_mysql(self) -> bool {
+        matches!(self, Self::Mysql | Self::Mariadb | Self::Tidb)
+    }
+
+    /// TLS starts inside the protocol, so it cannot be passed through.
+    const fn always_terminates(self) -> bool {
+        matches!(self, Self::Postgresql) || self.is_mysql()
     }
 }
 
@@ -117,6 +136,8 @@ pub struct Config {
     pub kube_context: Option<String>,
     /// None when TLS is disabled.
     pub tls: Option<Tls>,
+    /// Certificate authorities (PEM file) for TLS to backends. None accepts any certificate.
+    pub backend_tls_ca: Option<String>,
 }
 
 /// Reads one variable; empty counts as unset.
@@ -175,8 +196,8 @@ impl Config {
                 false
             }
             Some("terminate") if !tls_enabled => bail!("SNI_TLS_MODE=terminate needs TLS_ENABLED=true"),
-            Some("terminate") if database_type == DatabaseType::Postgresql => {
-                bail!("SNI_TLS_MODE does not apply to postgresql, which always terminates TLS")
+            Some("terminate") if database_type.always_terminates() => {
+                bail!("SNI_TLS_MODE does not apply to {}, which always terminates TLS", database_type.as_str())
             }
             Some("terminate") => true,
             Some(mode) => bail!("unknown SNI_TLS_MODE {mode:?} (passthrough, terminate)"),
@@ -189,6 +210,11 @@ impl Config {
             Some("kubernetes") => Discovery::Kubernetes,
             Some(mode) => bail!("unknown DISCOVERY_MODE {mode:?} (static, kubernetes)"),
         };
+
+        let backend_tls_ca = env.get("BACKEND_TLS_CA_FILE");
+        if backend_tls_ca.is_some() && !database_type.is_mysql() {
+            bail!("BACKEND_TLS_CA_FILE does not apply to {}", database_type.as_str());
+        }
 
         let tls = if tls_enabled { Some(load_tls(&env)?) } else { None };
 
@@ -214,6 +240,7 @@ impl Config {
             kubeconfig: env.get("KUBECONFIG"),
             kube_context: env.get("KUBE_CONTEXT"),
             tls,
+            backend_tls_ca,
         })
     }
 
@@ -285,12 +312,27 @@ mod tests {
             ("mongodb", Mongodb, false),
             ("redis", Redis, true),
             ("clickhouse", Clickhouse, true),
+            ("mysql", Mysql, true),
+            ("MariaDB", Mariadb, true),
+            ("tidb", Tidb, true),
             ("tls", Tls, false),
         ] {
             let c = load(&[("DATABASE_TYPE", name), ("STATIC_BACKENDS", "a=b:1")]).unwrap();
             assert_eq!((c.database_type, c.tls.is_some()), (want, tls), "{name:?}");
         }
-        assert!(load(&[("DATABASE_TYPE", "mysql")]).is_err());
+        assert!(load(&[("DATABASE_TYPE", "oracle")]).is_err());
+        for t in [Mysql, Mariadb, Tidb] {
+            assert_eq!((t.as_str(), t.default_routing()), ("mysql", &[crate::route::Strategy::Username][..]));
+        }
+    }
+
+    #[test]
+    fn backend_tls_ca() {
+        let ca = |db| load(&[("DATABASE_TYPE", db), ("BACKEND_TLS_CA_FILE", "ca.pem")]);
+        assert_eq!(ca("mysql").unwrap().backend_tls_ca.as_deref(), Some("ca.pem"));
+        // Elsewhere it would promise a check that nobody makes.
+        assert!(ca("postgresql").is_err() && ca("redis").is_err());
+        assert_eq!(load(&[("DATABASE_TYPE", "mysql")]).unwrap().backend_tls_ca, None);
     }
 
     #[test]
@@ -334,6 +376,7 @@ mod tests {
             ("redis", "terminate", "", Some((true, true))),
             ("redis", "", "", Some((true, false))),
             ("postgresql", "terminate", "", None), // always terminates, setting does not apply
+            ("mariadb", "terminate", "", None),
             ("mongodb", "bogus", "", None),
         ] {
             let got = load(&[("DATABASE_TYPE", db), ("SNI_TLS_MODE", mode), ("TLS_ENABLED", tls)]);
@@ -388,7 +431,7 @@ mod tests {
         ) {
             if let Ok(c) = Config::from_lookup(|k| values.get(k).cloned()) {
                 prop_assert!(!c.sni_terminate || c.tls.is_some());
-                prop_assert!(!c.sni_terminate || c.database_type != DatabaseType::Postgresql);
+                prop_assert!(!c.sni_terminate || !c.database_type.always_terminates());
             }
         }
     }

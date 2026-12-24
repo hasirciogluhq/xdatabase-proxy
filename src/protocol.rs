@@ -6,6 +6,7 @@
 //! the input can no longer become valid. Input is hostile: every size is bounded.
 
 pub mod clickhouse;
+pub mod mysql;
 pub mod postgres;
 pub mod redis;
 pub mod tls;

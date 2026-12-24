@@ -15,10 +15,11 @@ use xdatabase_proxy::discovery::Static;
 use xdatabase_proxy::discovery::kubernetes::Kubernetes;
 use xdatabase_proxy::gateway::{self, Login};
 use xdatabase_proxy::health::{self, Ready};
+use xdatabase_proxy::protocol::mysql::{MARIADB, MYSQL, TIDB};
 use xdatabase_proxy::route::Resolver;
 use xdatabase_proxy::server::{Handler, Server, listen};
-use xdatabase_proxy::tls::Terminator;
-use xdatabase_proxy::{logging, postgres};
+use xdatabase_proxy::tls::{Connector, Terminator};
+use xdatabase_proxy::{logging, mysql, postgres};
 
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
@@ -96,6 +97,16 @@ async fn run(config: Config) -> Result<()> {
             let handler = postgres::Handler { tls, resolver, dial_timeout };
             return serve(&config, handler, ready, shutdown).await;
         }
+        DatabaseType::Mysql | DatabaseType::Mariadb | DatabaseType::Tidb => {
+            let flavor = match config.database_type {
+                DatabaseType::Mariadb => MARIADB,
+                DatabaseType::Tidb => TIDB,
+                _ => MYSQL,
+            };
+            let backend_tls = connector(config.backend_tls_ca.as_deref())?;
+            let handler = mysql::Handler { tls, backend_tls, resolver, dial_timeout, flavor };
+            return serve(&config, handler, ready, shutdown).await;
+        }
         DatabaseType::Redis => Some(Login::Redis),
         DatabaseType::Clickhouse => Some(Login::Clickhouse),
         DatabaseType::Mongodb | DatabaseType::Tls => None,
@@ -146,6 +157,12 @@ async fn serve(config: &Config, handler: impl Handler, ready: Ready, shutdown: i
     ready.set(false);
     info!("stopped");
     Ok(())
+}
+
+/// TLS to backends, with the certificate check of BACKEND_TLS_CA_FILE.
+fn connector(ca: Option<&str>) -> Result<Connector> {
+    let pem = ca.map(std::fs::read).transpose().context("BACKEND_TLS_CA_FILE")?;
+    Connector::new(pem.as_deref()).context("BACKEND_TLS_CA_FILE")
 }
 
 /// Loads the certificate and refreshes it in the background, so renewed or

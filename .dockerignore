@@ -2,4 +2,5 @@
 .github
 build
 static
+target
 *.md

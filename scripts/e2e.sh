@@ -3,10 +3,13 @@
 #
 # A throw-away Docker network holds: the database, the proxy (the freshly built
 # linux binary mounted into a tiny container) and a client container that runs the
-# database's own CLI. Nothing is installed on the host except Docker and Go.
+# database's own CLI. The host needs Docker, Rust and cargo-zigbuild
+# (with zig), which links a static linux binary from any system.
 #
-#   scripts/e2e.sh                        # postgres, redis, clickhouse
+#   scripts/e2e.sh                        # postgres, redis, clickhouse, mongodb
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
+#
+# E2E_BINARY=path uses an existing static linux binary instead of building one.
 #
 # Image overrides (useful offline or on a slow connection):
 #   E2E_PROXY_IMAGE  any image with a shell-less static exec capability (default busybox:1.37)
@@ -36,9 +39,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-arch=$(docker version --format '{{.Server.Arch}}')
-echo "building linux/$arch proxy binary"
-CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$WORK/xdatabase-proxy" ./cmd/proxy || exit 1
+if [ -n "${E2E_BINARY:-}" ]; then
+  cp "$E2E_BINARY" "$WORK/xdatabase-proxy" || exit 1
+else
+  case $(docker version --format '{{.Server.Arch}}') in
+    arm64) target=aarch64-unknown-linux-musl ;;
+    *) target=x86_64-unknown-linux-musl ;;
+  esac
+  echo "building $target proxy binary"
+  rustup target add "$target" >/dev/null 2>&1
+  cargo zigbuild --release --locked --target "$target" || exit 1
+  cp "target/$target/release/xdatabase-proxy" "$WORK/xdatabase-proxy" || exit 1
+fi
 docker network create "$NET" >/dev/null || exit 1
 
 # run_bg NAME IMAGE [docker run args...] -- [command...]

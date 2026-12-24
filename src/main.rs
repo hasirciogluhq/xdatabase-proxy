@@ -140,7 +140,7 @@ async fn prepare(config: &Config) -> Result<(Arc<dyn Resolver>, Option<Terminato
 async fn serve(config: &Config, handler: impl Handler, ready: Ready, shutdown: impl Future<Output = ()>) -> Result<()> {
     let listener = listen(config.proxy_port).with_context(|| format!("listen on port {}", config.proxy_port))?;
     ready.set(true);
-    info!(port = config.proxy_port, "listening");
+    info!(port = %config.proxy_port, "listening");
     let server = Server { handler, max_connections: config.max_connections, drain_timeout: DRAIN_TIMEOUT };
     server.serve(listener, shutdown).await;
     ready.set(false);

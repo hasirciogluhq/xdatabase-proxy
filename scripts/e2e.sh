@@ -3,10 +3,10 @@
 #
 # A throw-away Docker network holds: the database, the proxy (the freshly built
 # linux binary mounted into a tiny container) and a client container that runs the
-# database's own CLI. The host needs Docker, Rust and cargo-zigbuild
+# database's own CLI. The host needs Docker, Python 3, Rust and cargo-zigbuild
 # (with zig), which links a static linux binary from any system.
 #
-#   scripts/e2e.sh                        # postgres, redis, clickhouse, mongodb
+#   scripts/e2e.sh                        # postgres, redis, clickhouse, mongodb, neo4j
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
 #
 # E2E_BINARY=path uses an existing static linux binary instead of building one.
@@ -17,6 +17,7 @@
 #   E2E_REDIS_IMAGE  Redis server and redis-cli (default redis:7-alpine)
 #   E2E_CH_IMAGE     ClickHouse server and clickhouse-client (default clickhouse/clickhouse-server:latest-alpine)
 #   E2E_MONGO_IMAGE  MongoDB server and mongosh (default mongo:8)
+#   E2E_NEO4J_IMAGE  Neo4j Community server and cypher-shell (default neo4j:5-community)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,15 +26,16 @@ PG_IMAGE=${E2E_PG_IMAGE:-postgres:17-alpine}
 REDIS_IMAGE=${E2E_REDIS_IMAGE:-redis:7-alpine}
 CH_IMAGE=${E2E_CH_IMAGE:-clickhouse/clickhouse-server:latest-alpine}
 MONGO_IMAGE=${E2E_MONGO_IMAGE:-mongo:8}
-ONLY=${E2E_ONLY:-"postgres redis clickhouse mongodb"}
-ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names)
+NEO4J_IMAGE=${E2E_NEO4J_IMAGE:-neo4j:5-community}
+ONLY=${E2E_ONLY:-"postgres redis clickhouse mongodb neo4j"}
+ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports)
 
 NET="xdp-e2e-$$"
 WORK=$(mktemp -d)
 FAILED=0
 
 cleanup() {
-  docker ps -aq --filter "label=xdp-e2e=$$" | xargs -r docker rm -f >/dev/null 2>&1
+  docker ps -aq --filter "label=xdp-e2e=$$" | xargs -r docker rm -fv >/dev/null 2>&1
   docker network rm "$NET" >/dev/null 2>&1
   rm -rf "$WORK"
 }
@@ -200,12 +202,62 @@ test_clickhouse() {
   check_fails "unknown deployment is rejected" "Connection reset" "${ch[@]}" --user default.nope -q "select 1"
 }
 
+test_neo4j() {
+  echo "== neo4j ($NEO4J_IMAGE)"
+  # Two servers with different passwords and data, so that a wrong route cannot go unnoticed.
+  # Server b also accepts TLS. The lock after three wrong passwords would hide what the attacks do.
+  mkdir "$WORK/neo4j-ssl" && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=neo4j-srv-b \
+    -keyout "$WORK/neo4j-ssl/private.key" -out "$WORK/neo4j-ssl/public.crt" >/dev/null 2>&1 || { echo "openssl failed"; return 1; }
+  chmod 755 "$WORK/neo4j-ssl" && chmod 644 "$WORK"/neo4j-ssl/*
+  local env=(-p 127.0.0.1::7687 -e NEO4J_server_memory_heap_max__size=512m -e NEO4J_server_memory_pagecache_size=64m
+    -e NEO4J_dbms_security_auth__max__failed__attempts=0)
+  run_bg neo4j-srv-a "$NEO4J_IMAGE" "${env[@]}" -e NEO4J_AUTH=neo4j/admin-pw-a-5f1c "$NEO4J_IMAGE" || return 1
+  run_bg neo4j-srv-b "$NEO4J_IMAGE" "${env[@]}" -e NEO4J_AUTH=neo4j/admin-pw-b-93de -v "$WORK/neo4j-ssl:/ssl:ro" \
+    -e NEO4J_server_bolt_tls__level=OPTIONAL -e NEO4J_dbms_ssl_policy_bolt_enabled=true \
+    -e NEO4J_dbms_ssl_policy_bolt_base__directory=/ssl -e NEO4J_dbms_ssl_policy_bolt_private__key=private.key \
+    -e NEO4J_dbms_ssl_policy_bolt_public__certificate=public.crt "$NEO4J_IMAGE" || return 1
+  wait_for "neo4j a" neo4j-srv-a docker exec neo4j-srv-a cypher-shell -u neo4j -p admin-pw-a-5f1c "CREATE (:Marker {name: 'server-a'})" || return 1
+  wait_for "neo4j b" neo4j-srv-b docker exec neo4j-srv-b cypher-shell -u neo4j -p admin-pw-b-93de "CREATE (:Marker {name: 'server-b'})" || return 1
+
+  local env=(DATABASE_TYPE=neo4j STATIC_BACKENDS=a=neo4j-srv-a:7687,a.pool=neo4j-srv-b:7687,b=neo4j-srv-b:7687 PROXY_START_PORT=7687)
+  ALIASES=(--network-alias b.neo4j.example.com --network-alias nope.neo4j.example.com)
+  start_proxy neo4j-proxy "${env[@]}" || return 1
+  # cypher URL USER PASSWORD QUERY
+  cypher() { client "$NEO4J_IMAGE" cypher-shell --format plain -a "$1" -u "$2" -p "$3" "$4"; }
+  local a=(cypher bolt://neo4j-proxy neo4j.a admin-pw-a-5f1c) marker="MATCH (m:Marker) RETURN m.name"
+  check "login is routed and the user suffix is stripped" '"neo4j"' "${a[@]}" "SHOW CURRENT USER YIELD user"
+  check "write and read through the proxy" '"e2e-value"' "${a[@]}" "CREATE (t:Test {v: 'e2e-value'}) WITH t DETACH DELETE t RETURN 'e2e-value'"
+  check "the login chooses server a" '"server-a"' "${a[@]}" "$marker"
+  check "the pooled route is the other server" '"server-b"' cypher bolt://neo4j-proxy neo4j.a.pool admin-pw-b-93de "$marker"
+  check "TLS to the proxy (proxy terminates)" '"server-a"' cypher bolt+ssc://neo4j-proxy neo4j.a admin-pw-a-5f1c "$marker"
+  check "SNI passthrough: plain user, TLS ends at the server" '"server-b"' cypher bolt+ssc://b.neo4j.example.com neo4j admin-pw-b-93de "$marker"
+  check "unknown host name falls back to the login" '"server-a"' cypher bolt+ssc://nope.neo4j.example.com neo4j.a admin-pw-a-5f1c "$marker"
+  check "neo4j:// to a single server stays on the proxy" '"server-a"' cypher neo4j://neo4j-proxy neo4j.a admin-pw-a-5f1c "$marker"
+  check "large result passes through" "100000" "${a[@]}" "UNWIND range(1,100000) AS x RETURN x"
+  check_fails "wrong password is refused by the server" "unauthorized due to authentication failure" cypher bolt://neo4j-proxy neo4j.a wrong "RETURN 1"
+  check_fails "unknown deployment is rejected" "no backend for this user" cypher bolt://neo4j-proxy neo4j.nope admin-pw-a-5f1c "RETURN 1"
+  check_fails "login without deployment is rejected" "no backend for this user" cypher bolt://neo4j-proxy neo4j admin-pw-a-5f1c "RETURN 1"
+
+  echo "== neo4j security"
+  ALIASES=(-p 127.0.0.1::7687)
+  env+=(SNI_TLS_MODE=terminate DEBUG=true)
+  start_proxy neo4j-sec-proxy "${env[@]}" && start_proxy neo4j-sec-small "${env[@]}" MAX_CONNECTIONS=3
+  local started=$?
+  ALIASES=()
+  [ "$started" -eq 0 ] || return 1
+  port() { docker port "$1" 7687/tcp | head -1 | sed 's/.*://'; }
+  python3 scripts/e2e_neo4j_security.py --proxy "$(port neo4j-sec-proxy)" --small "$(port neo4j-sec-small)" --small-limit 3 \
+    --a "$(port neo4j-srv-a)" --b "$(port neo4j-srv-b)" --proxy-container neo4j-sec-proxy --small-container neo4j-sec-small \
+    --b-container neo4j-srv-b
+}
+
 for t in $ONLY; do
   case $t in
     postgres|postgresql) test_postgres || FAILED=1 ;;
     redis) test_redis || FAILED=1 ;;
     clickhouse) test_clickhouse || FAILED=1 ;;
     mongodb|mongo) test_mongodb || FAILED=1 ;;
+    neo4j) test_neo4j || FAILED=1 ;;
     *) echo "unknown test set: $t"; FAILED=1 ;;
   esac
 done

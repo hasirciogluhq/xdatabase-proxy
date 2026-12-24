@@ -204,7 +204,7 @@ async fn refused_logins_get_a_failure() {
         (hello_and_logon("alice.nope"), "Security.Unauthorized", "no backend for this user"),
         (hello_and_logon("alice"), "Security.Unauthorized", "no backend for this user"),
         (hello_and_logon("alice.db1"), "DatabaseUnavailable", "backend unavailable"),
-        (hello_and_logon("alice.old"), "DatabaseUnavailable", "does not support the Bolt version"),
+        (hello_and_logon("alice.old"), "Request.Invalid", "does not support the Bolt version"),
         ([HELLO, RUN].concat(), "Request.Invalid", "HELLO must be followed by LOGON"),
         (login(0x6a, "alice.old"), "Request.Invalid", "first message must be HELLO"),
         ([HELLO, &deep].concat(), "Request.Invalid", "nested too deeply"),

@@ -147,11 +147,12 @@ impl Handler {
         };
         if let Err(err) = by(deadline, login.forward(&mut backend)).await {
             error!(backend = addr, error = %err, "forward login failed");
-            let msg = match err.kind() {
-                io::ErrorKind::Unsupported => bolt::VERSION_MISMATCH,
-                _ => UNAVAILABLE,
+            let error = match err.kind() {
+                // Trying again would not help.
+                io::ErrorKind::Unsupported => bolt::invalid(version, bolt::VERSION_MISMATCH),
+                _ => bolt::unavailable(version, UNAVAILABLE),
             };
-            return refuse(client, &bolt::unavailable(version, msg)).await;
+            return refuse(client, &error).await;
         }
         debug!(backend = addr, "session started");
         pipe(client, backend).await;

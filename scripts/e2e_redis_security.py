@@ -103,16 +103,47 @@ def is_error(reply):
     return isinstance(reply, bytes) and reply.startswith(b"-")
 
 
-def exchange(port, data, half_close=True):
-    """Sends raw bytes and returns everything received until the peer closes."""
+def exchange(port, data, half_close=True, settle=0.0):
+    """Sends raw bytes and returns everything received until the peer closes.
+
+    The proxy ends the session when the client stops sending, so answers of the
+    server can get lost. Where they matter, end the data with QUIT and give
+    `settle`: seconds without an answer before the client stops sending.
+    """
+    got = b""
     with Conn(port) as c:
         try:
             c.send(data)
+            if settle:
+                c.sock.settimeout(settle)
+                try:
+                    while chunk := c.sock.recv(4096):
+                        got += chunk
+                except TimeoutError:
+                    pass
+                c.sock.settimeout(15)
             if half_close:
                 c.sock.shutdown(socket.SHUT_WR)
         except OSError:
             pass  # refused before everything was sent
-        return c.rest()
+        return got + c.rest()
+
+
+def client_hello():
+    """The first message of a TLS client."""
+    context = ssl.create_default_context()
+    out = ssl.MemoryBIO()
+    try:
+        context.wrap_bio(ssl.MemoryBIO(), out, server_hostname="nope.redis.example.com").do_handshake()
+    except ssl.SSLWantReadError:
+        pass
+    return out.read()
+
+
+def spellings(secret):
+    """How a secret may look in a log: as text, or as bytes in decimal or hex."""
+    data = secret.encode()
+    return secret, ", ".join(map(str, data)), data.hex()
 
 
 class Suite:
@@ -183,8 +214,10 @@ class Suite:
         check("A5 none of them reached a server", self.connections() == count, self.connections() - count)
 
         for how, login in (("AUTH", ("AUTH", "default.a", WRONG)), ("HELLO", ("HELLO", 3, "AUTH", "default.a", WRONG))):
-            got = exchange(self.proxy, encode(*login) + encode("SET", "pwned", 1) + encode("GET", "priv:secret"))
-            check(f"A6 commands behind a failed {how} do not run", b"+OK" not in got and b"private" not in got, got)
+            got = exchange(self.proxy, encode(*login) + encode("SET", "pwned", 1) + encode("GET", "priv:secret")
+                           + encode("QUIT"), settle=5)
+            check(f"A6 commands behind a failed {how} do not run",
+                  got.startswith(b"-WRONGPASS") and got.count(b"-NOAUTH") == 2 and b"private" not in got, got)
 
         got = exchange(self.proxy, b"PING\r\n" + b"\x16\x03\x01\x00\x05hello")
         check("A8 plaintext before TLS is refused", got.startswith(UNSUPPORTED), got)
@@ -388,22 +421,25 @@ class Suite:
         check("D2 malformed logins never reach a server", self.connections() == count, self.connections() - count)
 
         seed = random.randrange(1 << 32)
-        rng = random.Random(seed)
-        broken = []
+        broken, answered = [], []
 
-        def mutate(_):
+        def mutate(i):
+            rng = random.Random(f"{seed}-{i}")
             for _ in range(75):
                 data = bytearray(encode(*rng.choice((("AUTH", "reader.a", WRONG), ("HELLO", 3, "AUTH", "default.b", WRONG))))
                                  + encode("GET", "pub:marker"))
                 for _ in range(rng.randint(1, 4)):
                     at = rng.randrange(len(data))
                     data[at:at + rng.randint(0, 2)] = rng.randbytes(rng.randint(0, 3))
-                got = exchange(self.proxy, bytes(data))
-                if b"+OK" in got or b"server-" in got:
+                got = exchange(self.proxy, bytes(data) + encode("QUIT"), settle=0.3)
+                if got.startswith(b"+OK") or b"server-" in got:
                     broken.append((bytes(data), got))
+                answered.append(got.startswith(b"-WRONGPASS"))
 
         run_threads(mutate, 20)
         check(f"D3 1500 mutated logins never get in (seed {seed})", not broken, broken[:2])
+        check(f"D3 a server had to refuse {sum(answered)} of them itself", any(answered) and len(answered) == 1500,
+              len(answered))
 
         def slow():
             with Conn(self.proxy, timeout=1) as c:
@@ -422,6 +458,18 @@ class Suite:
                 took = time.monotonic() - start
             check("D4 a login dripping in is cut off after 10 seconds", LOGIN_TIMEOUT - 2 < took < LOGIN_TIMEOUT + 4,
                   f"{took:.1f}s")
+
+        def stalled():
+            with Conn(self.proxy, timeout=LOGIN_TIMEOUT + 6) as c:
+                start = time.monotonic()
+                c.send(client_hello())
+                try:
+                    got = c.rest()
+                except TimeoutError:
+                    got = b""
+                took = time.monotonic() - start
+            check("D4 a TLS handshake that stops halfway is cut off after 10 seconds",
+                  got.startswith(b"\x16\x03") and LOGIN_TIMEOUT - 2 < took < LOGIN_TIMEOUT + 4, f"{took:.1f}s, {got[:20]}")
 
         def full():
             idle = [Conn(self.args.small) for _ in range(self.args.small_limit)]
@@ -443,7 +491,7 @@ class Suite:
             for c in idle:
                 c.close()
 
-        threads = [threading.Thread(target=slow), threading.Thread(target=full)]
+        threads = [threading.Thread(target=target) for target in (slow, stalled, full)]
         for t in threads:
             t.start()
         for t in threads:
@@ -458,8 +506,8 @@ class Suite:
             assert reply == b"OK"
             c.send(encode("BLPOP", "never", 0))
             time.sleep(0.3)
-            start = time.monotonic()
             docker("kill", self.args.b_container)
+            start = time.monotonic()
             left = c.rest()
             check("D6 the client is disconnected when its server dies", time.monotonic() - start < 5, left)
         got = exchange(self.proxy, encode("AUTH", "default.b", ADMIN["b"]), half_close=False)
@@ -479,7 +527,8 @@ class Suite:
             except (ValueError, KeyError):
                 bad.append(line)
         check(f"D7 all {len(lines)} log lines are intact JSON", lines and not bad, bad[:2])
-        leaked = [s for s in SECRETS if s in out]
+        check("D7 the debug logs are on", '"level":"DEBUG"' in out and "session started" in out)
+        leaked = [s for s in SECRETS if any(spelling in out for spelling in spellings(s))]
         check("D7 no password in the debug logs", not leaked, leaked)
         check("D3 no panic", "panicked" not in out)
 

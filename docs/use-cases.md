@@ -44,7 +44,7 @@ Run one proxy per engine on its own port, all fed by the same labelled Services:
 | Proxy | DATABASE_TYPE | Port |
 | --- | --- | --- |
 | xdatabase-proxy-pg | postgresql | 5432 |
-| xdatabase-proxy-redis | redis (or valkey, dragonfly) | 6379 |
+| xdatabase-proxy-redis | redis (or valkey, keydb, dragonfly) | 6379 |
 | xdatabase-proxy-ch | clickhouse | 9000 |
 | xdatabase-proxy-mongo | mongodb | 27017 |
 

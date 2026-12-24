@@ -28,6 +28,7 @@ UNSUPPORTED = b"-ERR unsupported first message"
 LOGIN_TIMEOUT = 10
 
 failed = 0
+leaks = []  # raw answers that name a server (its container name starts with "sec-")
 
 
 def check(name, ok, detail=""):
@@ -126,7 +127,10 @@ def exchange(port, data, half_close=True, settle=0.0):
                 c.sock.shutdown(socket.SHUT_WR)
         except OSError:
             pass  # refused before everything was sent
-        return got + c.rest()
+        got += c.rest()
+    if b"sec-" in got:
+        leaks.append((data[:60], got))
+    return got
 
 
 def client_hello():
@@ -394,7 +398,7 @@ class Suite:
                   (c.call("AUTH", "reader", READER["a"]) or b"").startswith(NO_BACKEND[:20]))
 
         unknown = exchange(self.proxy, encode("AUTH", "reader.nope", WRONG))
-        check("C7 the refusal does not name a backend", b"nope" not in unknown and b"sec-" not in unknown, unknown)
+        check("C7 the refusal does not repeat the deployment", unknown and b"nope" not in unknown, unknown)
 
     # D. Malformed, slow and excessive input.
     def abuse(self):
@@ -515,6 +519,8 @@ class Suite:
         c, reply = self.login("reader.a", READER["a"])
         with c:
             check("D6 the other server is not affected", (reply, c.call("GET", "pub:marker")) == (b"OK", b"server-a"))
+
+        check("C7 no answer to any attack names a backend", not leaks, leaks[:2])
 
     def logs(self):
         out = docker("logs", self.args.proxy_container) + docker("logs", self.args.small_container)

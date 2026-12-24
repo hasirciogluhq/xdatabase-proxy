@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0](https://github.com/hasirciogluhq/xdatabase-proxy/compare/v2.2.0...v2.3.0) (2026-12-24)
+
+
+### Features
+
+* add service discovery, health endpoints and JSON logging ([f3b8c69](https://github.com/hasirciogluhq/xdatabase-proxy/commit/f3b8c6958f27b7c5d3e945d71f1fc6f424cfbcb3))
+* add TCP server, stream plumbing and certificate handling ([972c7d7](https://github.com/hasirciogluhq/xdatabase-proxy/commit/972c7d796bffb50e4c8125fd18f935c416565ebf))
+* parse PostgreSQL, Redis, ClickHouse and TLS first messages ([c3ffcbe](https://github.com/hasirciogluhq/xdatabase-proxy/commit/c3ffcbe376883b2c6ec9e0f054ab9d18b7c0aa43))
+* replace the Go implementation with Rust ([1d30d4f](https://github.com/hasirciogluhq/xdatabase-proxy/commit/1d30d4f54e070adc1c67b73beb3e50d5a94a14c8))
+* rewrite the proxy in Rust ([7a3be60](https://github.com/hasirciogluhq/xdatabase-proxy/commit/7a3be60bc099c4f233e99e162e3a30e3877ad069))
+* route PostgreSQL, Redis, ClickHouse and SNI connections ([f2e9fce](https://github.com/hasirciogluhq/xdatabase-proxy/commit/f2e9fce338de094b453c8fdec893378e88a6fdea))
+* start the Rust crate with routing keys and configuration ([b4b3901](https://github.com/hasirciogluhq/xdatabase-proxy/commit/b4b39018b88883e9dfcd8eb55a41434586c7ab9e))
+* wire the binary with signals, probes and certificate refresh ([eae9bb2](https://github.com/hasirciogluhq/xdatabase-proxy/commit/eae9bb26a4a67c7d907cbea50564088cb28a07a0))
+
 ## [2.2.0] - 2026-11-18
 
 ### Added

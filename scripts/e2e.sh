@@ -3,7 +3,7 @@
 #
 # A throw-away Docker network holds: the database, the proxy (the freshly built
 # linux binary mounted into a tiny container) and a client container that runs the
-# database's own CLI. The host needs Docker, Rust and cargo-zigbuild
+# database's own CLI. The host needs Docker, Python 3, Rust and cargo-zigbuild
 # (with zig), which links a static linux binary from any system.
 #
 #   scripts/e2e.sh                        # postgres, redis, valkey, dragonfly, clickhouse, mongodb

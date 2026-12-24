@@ -52,12 +52,13 @@ cargo kani
 
 ## End-to-end tests with real databases
 
-`scripts/e2e.sh` needs Docker, openssl, Rust and [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with zig (`pip install ziglang`). It builds a static binary for the Docker host (or takes the one in `E2E_BINARY`), creates a throw-away network and, per database, starts the server, the proxy (the binary mounted into a `busybox` container) and runs the database's own CLI in a client container.
+`scripts/e2e.sh` needs Docker, openssl, Python 3 (for the security tests), Rust and [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with zig (`pip install ziglang`). It builds a static binary for the Docker host (or takes the one in `E2E_BINARY`), creates a throw-away network and, per database, starts the server, the proxy (the binary mounted into a `busybox` container) and runs the database's own CLI in a client container.
 
 | Set | Image (default) | Checks |
 | --- | --- | --- |
 | postgres | postgres:17-alpine | login routing and user rewrite over TLS and plaintext, pooled route, database default, TLS really negotiated, direct TLS, unknown and missing deployment errors, large result |
-| redis | redis:7-alpine | AUTH routing and rewrite, SET/GET, pooled route, TLS terminated by the proxy, HELLO 3 AUTH, unknown deployment error, pipelined commands |
+| redis | redis:7-alpine | AUTH routing and rewrite, SET/GET, pooled route, TLS terminated by the proxy, HELLO 3 AUTH, unknown deployment error, pipelined commands, [security tests](#security-tests) |
+| valkey | valkey/valkey:8-alpine | the same as redis, with `DATABASE_TYPE=valkey` and `valkey-cli` |
 | clickhouse | clickhouse/clickhouse-server:latest-alpine | Hello routing and rewrite, query, pooled route, large result, unknown deployment |
 | mongodb | mongo:8 | SNI passthrough, pooled host, insert and read, unknown host refused, SNI terminate with a plain mongod |
 
@@ -67,7 +68,20 @@ E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+
+### Security tests
+
+The redis and valkey sets also run `scripts/e2e_redis_security.py`. It starts two real servers with different passwords and data, and attacks them through the proxy over raw sockets. It needs only the Python standard library. The rule: the proxy never allows what the server itself would refuse, and never connects a client to a server other than the one named in the login.
+
+| Group | Checks |
+| --- | --- |
+| A | No access without a valid login: wrong, empty or other server's passwords, commands before the login or behind a failed one |
+| B | No extra rights: every forbidden command gets the same answer as on a direct connection, a second login cannot switch the server, parallel sessions stay apart |
+| C | No wrong route: `.pool`, malformed and unknown deployments, server names, no backend name in the error |
+| D | Malformed, random, slow and too many connections, a server that dies, no password in the debug log |
+
+When you add a check, make sure that it can fail: break the proxy on purpose in a scratch copy and run the set with `E2E_BINARY`.
 
 ## CI
 

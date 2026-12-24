@@ -3,6 +3,9 @@
 
 pub mod certstore;
 pub mod config;
+pub mod discovery;
+pub mod health;
+pub mod logging;
 pub mod protocol;
 pub mod route;
 pub mod server;

@@ -2,6 +2,7 @@
 //! and the bidirectional pipe.
 
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -10,11 +11,26 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout, timeout_at};
+use tracing::Span;
+use tracing::field::Empty;
 
 use crate::protocol::{Login, Parsed};
+use crate::route::{Key, Strategy};
 
 pub trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
+
+/// A client connection, encrypted or not.
+pub type Client = Peek<Box<dyn Io>>;
+
+/// Log context of one connection. ERROR level, so its fields are present at every log level.
+pub fn connection_span(remote: SocketAddr) -> Span {
+    tracing::error_span!("connection", %remote, deployment = Empty, pooled = Empty, via = Empty)
+}
+
+pub fn record_route(span: &Span, key: &Key, via: Strategy) {
+    span.record("deployment", &key.deployment).record("pooled", key.pooled).record("via", via.as_str());
+}
 
 /// One TLS record.
 const COPY_BUFFER: usize = 16 << 10;

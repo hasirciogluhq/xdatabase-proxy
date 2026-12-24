@@ -14,8 +14,9 @@ One page per protocol: how clients connect, what the proxy reads and rewrites, w
 | [PostgreSQL-compatible](postgresql.md#postgresql-compatible-databases) | cockroachdb, yugabytedb, timescaledb, citus, greenplum, questdb, cratedb | yes | yes, if allowed | username | same code path, not run against the real products |
 | [Redis](redis.md) | redis | yes, AUTH or HELLO … AUTH | yes | username and sni | unit tests and e2e with real Redis |
 | [ClickHouse](clickhouse.md) | clickhouse | yes, native Hello packet | yes | username and sni | unit tests and e2e with real ClickHouse |
+| [SQL Server](sqlserver.md) | sqlserver, mssql | yes, LOGIN7 message | yes, for strict connections and logins without a deployment | username and sni | unit tests and e2e with real SQL Server 2022 |
 | [MongoDB](mongodb.md) | mongodb | no | yes, required | sni | e2e with real MongoDB 8 (passthrough and terminate) |
 | [Generic TLS](mongodb.md#generic-tls-protocols) | tls | no | yes, required | sni | unit tests with a TLS backend |
 | MySQL / MariaDB | – | – | – | – | planned |
 
-Default ports in the examples: PostgreSQL 5432, Redis 6379, ClickHouse 9000, MongoDB 27017. The proxy listens on `PROXY_START_PORT` (default 5432) whatever the type, so set it to the port your clients expect.
+Default ports in the examples: PostgreSQL 5432, Redis 6379, ClickHouse 9000, SQL Server 1433, MongoDB 27017. The proxy listens on `PROXY_START_PORT` (default 5432) whatever the type, so set it to the port your clients expect.

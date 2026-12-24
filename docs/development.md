@@ -9,7 +9,7 @@ nav_order: 18
 
 ```
 src/main.rs                  wiring, signals, Kubernetes client, certificate refresh
-src/                         config, server, stream, postgres, gateway, protocol, route, discovery, tls, certstore, health, logging
+src/                         config, server, stream, postgres, sqlserver, gateway, protocol, route, discovery, tls, certstore, health, logging
 tests/                       integration tests: handlers over real sockets, the real binary
 kubernetes/                  base, production/nodeport, production/daemonset-hostport, development, test
 scripts/                     dev-run.sh, local-deploy.sh, e2e.sh
@@ -41,7 +41,7 @@ The Rust version is set in `rust-toolchain.toml`; rustup installs it on first us
 | --- | --- | --- |
 | Unit | `mod tests` in each module | Configuration rules, login and host parsing, protocol parsing, certificate generation and renewal, connection limit, drain and accept errors, Service index, routing labels, ambiguity warning, the watcher against a fake API server, log format, probes |
 | Property ([proptest](https://github.com/proptest-rs/proptest)) | next to the unit tests | Parsers never panic and survive a round trip, fragmentation of the input does not matter, reads are bounded, the Service index equals one built from scratch after any changes. Structured input uses `#[derive(Arbitrary)]` |
-| Integration | `tests/` | Both handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
+| Integration | `tests/` | All handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
 
 [Kani](https://github.com/model-checking/kani) proves for all inputs up to a bounded length that the parsers do not panic, overflow or read out of bounds. Proofs are the `#[kani::proof]` functions next to the parsers:
 
@@ -59,15 +59,19 @@ cargo kani
 | postgres | postgres:17-alpine | login routing and user rewrite over TLS and plaintext, pooled route, database default, TLS really negotiated, direct TLS, unknown and missing deployment errors, large result |
 | redis | redis:7-alpine | AUTH routing and rewrite, SET/GET, pooled route, TLS terminated by the proxy, HELLO 3 AUTH, unknown deployment error, pipelined commands |
 | clickhouse | clickhouse/clickhouse-server:latest-alpine | Hello routing and rewrite, query, pooled route, large result, unknown deployment |
+| sqlserver (opt-in) | mcr.microsoft.com/mssql/server:2022-latest | login routing and rewrite, encryption on both sides, pooled route, host name route, MARS, large result, server errors, `BACKEND_TLS_CA_FILE`, strict passthrough; then `e2e_sqlserver_security.py`: logins without valid credentials, privilege escalation compared with a direct connection, wrong routes, malformed and slow input |
 | mongodb | mongo:8 | SNI passthrough, pooled host, insert and read, unknown host refused, SNI terminate with a plain mongod |
 
 ```bash
-scripts/e2e.sh                                  # all sets
+scripts/e2e.sh                                  # all sets except the opt-in ones
+E2E_ONLY=sqlserver scripts/e2e.sh               # see the licence note below
 E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`, `E2E_MSSQL_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+
+**SQL Server licence.** The sqlserver set starts Microsoft's image with `ACCEPT_EULA=Y` and `MSSQL_PID=Developer`. By running it you accept [Microsoft's licence](https://go.microsoft.com/fwlink/?LinkId=746388) for the free Developer edition, which is for development and tests, not for production. That is why it runs only when you name it in `E2E_ONLY`. The image exists for amd64 only, and the two servers need about 4 GB of memory. The set also needs Python 3.
 
 ## CI
 

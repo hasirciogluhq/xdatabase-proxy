@@ -4,7 +4,7 @@ Guide for AI coding agents working on this repository. Read this first. It is sh
 
 PROJECT
 
-XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis and ClickHouse. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
+XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis, ClickHouse and SQL Server. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
 
 One crate, xdatabase-proxy: a library with a thin binary. The Rust version is the one in rust-toolchain.toml.
 
@@ -15,16 +15,17 @@ src/config.rs reads environment variables and validates them. It also holds the 
 src/server.rs is a generic TCP server with a connection limit, accept back-off and graceful shutdown.
 src/stream.rs has the peekable stream, dialling and the bidirectional pipe.
 src/postgres.rs is the PostgreSQL handler: startup negotiation, user parsing, dial, pipe.
+src/sqlserver.rs is the SQL Server handler: PRELOGIN, TLS inside TDS packets on both sides, LOGIN7. It hands strict (TDS 8) connections to the gateway.
 src/gateway.rs routes Redis, ClickHouse, MongoDB and generic TLS connections: SNI passthrough or username routing.
-src/protocol.rs and src/protocol hold the parsers of the first client message: postgres, redis, clickhouse and tls (ClientHello).
+src/protocol.rs and src/protocol hold the parsers of the first client message: postgres, redis, clickhouse, tds (SQL Server) and tls (ClientHello).
 src/route.rs holds the routing key, strategies (username, sni) and the resolver contract.
 src/discovery.rs has the static table, src/discovery/kubernetes.rs the Service watcher and its route index.
-src/tls.rs creates and inspects self-signed certificates and builds the TLS acceptors.
+src/tls.rs creates and inspects self-signed certificates and builds the TLS acceptors. It also opens TLS to backends (Connector).
 src/certstore.rs stores certificates in a file, a Kubernetes Secret or memory.
 src/health.rs serves health and ready. src/logging.rs writes the JSON logs.
-tests holds integration tests: handlers over real sockets (postgres.rs, gateway.rs) and the real binary (binary.rs).
+tests holds integration tests: handlers over real sockets (postgres.rs, sqlserver.rs, gateway.rs) and the real binary (binary.rs).
 kubernetes holds Kustomize bases: base, production/nodeport, production/daemonset-hostport, development, test.
-scripts holds dev-run.sh, local-deploy.sh and e2e.sh (real databases in Docker, queried with their own CLIs).
+scripts holds dev-run.sh, local-deploy.sh and e2e.sh (real databases in Docker, queried with their own CLIs), and the attack scripts it starts (e2e_*_security.py, Python standard library only).
 docs is the documentation site, built with Jekyll and just-the-docs.
 static/images holds banners and a screenshot.
 .github/workflows holds ci.yaml, release-please.yaml, publish.yaml and pages.yaml.
@@ -35,7 +36,7 @@ WHERE TO READ MORE
 
 Overview: docs/index.md
 Core model (route key, strategies, resolvers, TLS ownership): docs/concepts.md
-Per-database behaviour and limits: docs/databases/ (postgresql, redis, clickhouse, mongodb)
+Per-database behaviour and limits: docs/databases/ (postgresql, redis, clickhouse, sqlserver, mongodb)
 Version changes and upgrade checks: docs/upgrading.md
 Labels and log messages: docs/reference/labels.md, docs/reference/log-messages.md
 Common questions: docs/faq.md
@@ -60,7 +61,7 @@ Format check: cargo fmt --check
 Static checks: cargo clippy --all-targets -- -D warnings
 Model checking of the parsers: cargo kani (install: cargo install --locked kani-verifier, then cargo kani setup)
 Run locally: scripts/dev-run.sh
-End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, clickhouse, mongodb; see docs/development.md for image variables)
+End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, clickhouse, mongodb and the opt-in set sqlserver, which accepts Microsoft's licence for the Developer edition; see docs/development.md for image variables)
 Render a manifest variant: kubectl kustomize kubernetes/production/nodeport
 Vulnerability scan: cargo audit
 
@@ -76,7 +77,7 @@ Match the style of the surrounding code and keep comments short and useful.
 
 BEHAVIOUR TO PRESERVE
 
-Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis and clickhouse both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql.
+Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis, clickhouse and sqlserver both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SQL Server reads the username first and falls back to the TLS server name like PostgreSQL; it needs TLS_ENABLED=true, demands full encryption from clients and backends, and never sends a login without it. BACKEND_TLS_CA_FILE turns on the check of its backend certificates. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql.
 
 Last dot separated part of the user is the deployment, unless it is the word pool, then the part before it is. The proxy sends the plain user to the backend.
 If database is empty or equals the full login, the backend gets postgres.
@@ -106,4 +107,4 @@ docs are deployed to GitHub Pages by pages.yaml on pushes to main. The repositor
 
 KNOWN LIMITS
 
-CancelRequest is not routed. The proxy to backend hop is plain TCP unless SNI passthrough is used. Self-signed certificates do not pass verify-full.
+CancelRequest is not routed. The proxy to backend hop is plain TCP unless SNI passthrough or SQL Server is used. SQL Server: no Windows or Entra login, and redirects to another server are refused. Self-signed certificates do not pass verify-full.

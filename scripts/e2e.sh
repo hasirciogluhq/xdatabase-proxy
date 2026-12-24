@@ -6,7 +6,7 @@
 # database's own CLI. The host needs Docker, Python 3, Rust and cargo-zigbuild
 # (with zig), which links a static linux binary from any system.
 #
-#   scripts/e2e.sh                        # postgres, redis, valkey, clickhouse, mongodb
+#   scripts/e2e.sh                        # postgres, redis, valkey, keydb, clickhouse, mongodb
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
 #
 # E2E_BINARY=path uses an existing static linux binary instead of building one.
@@ -16,6 +16,7 @@
 #   E2E_PG_IMAGE     PostgreSQL server and psql, version 17 or newer for direct TLS (default postgres:17-alpine)
 #   E2E_REDIS_IMAGE  Redis server and redis-cli (default redis:7-alpine)
 #   E2E_VALKEY_IMAGE Valkey server and valkey-cli (default valkey/valkey:8-alpine)
+#   E2E_KEYDB_IMAGE  KeyDB server and keydb-cli (default eqalpha/keydb:alpine)
 #   E2E_CH_IMAGE     ClickHouse server and clickhouse-client (default clickhouse/clickhouse-server:latest-alpine)
 #   E2E_MONGO_IMAGE  MongoDB server and mongosh (default mongo:8)
 set -uo pipefail
@@ -25,9 +26,10 @@ PROXY_IMAGE=${E2E_PROXY_IMAGE:-busybox:1.37}
 PG_IMAGE=${E2E_PG_IMAGE:-postgres:17-alpine}
 REDIS_IMAGE=${E2E_REDIS_IMAGE:-redis:7-alpine}
 VALKEY_IMAGE=${E2E_VALKEY_IMAGE:-valkey/valkey:8-alpine}
+KEYDB_IMAGE=${E2E_KEYDB_IMAGE:-eqalpha/keydb:alpine}
 CH_IMAGE=${E2E_CH_IMAGE:-clickhouse/clickhouse-server:latest-alpine}
 MONGO_IMAGE=${E2E_MONGO_IMAGE:-mongo:8}
-ONLY=${E2E_ONLY:-"postgres redis valkey clickhouse mongodb"}
+ONLY=${E2E_ONLY:-"postgres redis valkey keydb clickhouse mongodb"}
 ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports)
 
 NET="xdp-e2e-$$"
@@ -161,14 +163,14 @@ redis_like() {
   check "pipelined commands after AUTH" "2" client "$image" sh -c "printf 'incr e2e-n\nincr e2e-n\n' | $cli -h $proxy --no-auth-warning --user default.cache1 --pass secret | tail -1"
 }
 
-# redis_security PREFIX IMAGE DATABASE_TYPE : attacks from scripts/e2e_redis_security.py.
+# redis_security PREFIX IMAGE DATABASE_TYPE [SERVER ARGS...] : attacks from scripts/e2e_redis_security.py.
 # Two servers with different passwords, so that a wrong route cannot go unnoticed.
 redis_security() {
-  local name=$1 image=$2 type=$3
+  local name=$1 image=$2 type=$3 args=("${@:4}")
   local a=sec-$1-a b=sec-$1-b proxy=sec-$1-proxy small=sec-$1-small
   echo "== $name security ($image)"
-  run_bg "$a" "$image" -p 127.0.0.1::6379 "$image" "$name-server" --requirepass admin-pw-a-5f1c || return 1
-  run_bg "$b" "$image" -p 127.0.0.1::6379 "$image" "$name-server" --requirepass admin-pw-b-93de || return 1
+  run_bg "$a" "$image" -p 127.0.0.1::6379 "$image" "$name-server" --requirepass admin-pw-a-5f1c "${args[@]}" || return 1
+  run_bg "$b" "$image" -p 127.0.0.1::6379 "$image" "$name-server" --requirepass admin-pw-b-93de "${args[@]}" || return 1
   wait_for "$a" docker exec "$a" "$name-cli" -a admin-pw-a-5f1c --no-auth-warning ping || return 1
   wait_for "$b" docker exec "$b" "$name-cli" -a admin-pw-b-93de --no-auth-warning ping || return 1
   local env=(DATABASE_TYPE="$type" STATIC_BACKENDS="a=$a:6379,a.pool=$b:6379,b=$b:6379" PROXY_START_PORT=6379 SNI_TLS_MODE=terminate DEBUG=true)
@@ -178,7 +180,7 @@ redis_security() {
   ALIASES=()
   [ "$started" -eq 0 ] || return 1
   port() { docker port "$1" 6379/tcp | head -1 | sed 's/.*://'; }
-  python3 scripts/e2e_redis_security.py --proxy "$(port "$proxy")" --small "$(port "$small")" --small-limit 3 \
+  python3 scripts/e2e_redis_security.py --server "$name" --proxy "$(port "$proxy")" --small "$(port "$small")" --small-limit 3 \
     --a "$(port "$a")" --b "$(port "$b")" --proxy-container "$proxy" --small-container "$small" --b-container "$b"
 }
 
@@ -188,6 +190,11 @@ test_redis() {
 
 test_valkey() {
   redis_like valkey "$VALKEY_IMAGE" valkey && redis_security valkey "$VALKEY_IMAGE" valkey
+}
+
+test_keydb() {
+  # several server threads: KeyDB runs commands of different connections in parallel
+  redis_like keydb "$KEYDB_IMAGE" keydb && redis_security keydb "$KEYDB_IMAGE" keydb --server-threads 4
 }
 
 test_mongodb() {
@@ -240,6 +247,7 @@ for t in $ONLY; do
     postgres|postgresql) test_postgres || FAILED=1 ;;
     redis) test_redis || FAILED=1 ;;
     valkey) test_valkey || FAILED=1 ;;
+    keydb) test_keydb || FAILED=1 ;;
     clickhouse) test_clickhouse || FAILED=1 ;;
     mongodb|mongo) test_mongodb || FAILED=1 ;;
     *) echo "unknown test set: $t"; FAILED=1 ;;

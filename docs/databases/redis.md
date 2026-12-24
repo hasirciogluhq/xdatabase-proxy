@@ -6,11 +6,11 @@ nav_order: 2
 
 # Redis
 
-`DATABASE_TYPE=redis`, or `valkey` for [Valkey](https://valkey.io). Usually with `PROXY_START_PORT=6379`.
+`DATABASE_TYPE=redis`, or `valkey` for [Valkey](https://valkey.io), or `keydb` for [KeyDB](https://docs.keydb.dev). Usually with `PROXY_START_PORT=6379`.
 
-Works with Redis 6 or newer (ACL users) and with Valkey. Both are tested end to end with real servers. Other protocol-compatible servers such as KeyDB and Dragonfly should work too (not tested). Default routing: username and sni.
+Works with Redis 6 or newer (ACL users) with Valkey and with KeyDB. All three are tested end to end with real servers. Other protocol-compatible servers such as Dragonfly should work too (not tested). Default routing: username and sni.
 
-`valkey` is another name for `redis`: the behaviour is the same, and Services keep the label `xdatabase-proxy-database-type: redis`. Everything below holds for both; use `valkey-cli` in place of `redis-cli`.
+`valkey` and `keydb` are other names for `redis`: the behaviour is the same, and Services keep the label `xdatabase-proxy-database-type: redis`. Everything below holds for all three; use `valkey-cli` or `keydb-cli` in place of `redis-cli`.
 
 ## Connecting by username
 

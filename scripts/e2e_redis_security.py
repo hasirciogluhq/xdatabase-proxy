@@ -288,6 +288,89 @@ class Suite:
         run_threads(session, 60)
         check("B6 60 mixed sessions at once never see each other's data or rights", not errors, errors[:3])
 
+    # K. What only KeyDB has: its own commands and several threads that run commands.
+    def keydb(self):
+        before = self.state()
+        script = "redis.call('set', 'pwned', 1)"
+        attacks = [
+            ("KEYDB.CRON", "pub:job", "SINGLE", 1, script, 0), ("KEYDB.CRON", "pub:job", "REPEAT", 1, script, 0),
+            ("EXPIREMEMBER", "pub:marker", "x", 1), ("KEYDB.HRENAME", "pub:marker", "x", "y"),
+            ("KEYDB.MEXISTS", "pub:marker", "priv:secret"), ("KEYDB.NHGET", "priv:secret"),
+            ("KEYDB.NHSET", "priv:secret", "x"), ("KEYDB.MVCCRESTORE", "pub:marker", 1, 0, "x"),
+            ("RREPLAY", "11111111-1111-1111-1111-111111111111", encode("SET", "pwned", 1)), ("REPLPING",),
+        ]
+        for user, password in (("reader", READER["a"]), ("nobody", NOBODY["a"])):
+            with Conn(self.direct["a"]) as direct, Conn(self.proxy) as proxied:
+                assert direct.call("AUTH", user, password) == b"OK"
+                assert proxied.call("AUTH", f"{user}.a", password) == b"OK"
+                for attack in attacks:
+                    want, got = direct.call(*attack), proxied.call(*attack)
+                    check(f"K1 {user}: {' '.join(map(str, attack[:3]))}",
+                          is_error(got) and b"unknown command" not in got and got == want, (want, got))
+        got = exchange(self.proxy, encode("AUTH", "default.a", WRONG) + encode("KEYDB.CRON", "job", "SINGLE", 1, script, 0)
+                       + encode("QUIT"), half_close=False)
+        check("K2 a job behind a failed login is not scheduled", got.startswith(b"-WRONGPASS") and b"-NOAUTH" in got, got)
+        time.sleep(0.5)  # a scheduled job would have run by now
+        check("K2 users and data are unchanged", self.state() == before, "state changed")
+        c, reply = self.login("default.a", ADMIN["a"])
+        with c:
+            reply = reply, c.call("KEYDB.CRON", "job", "SINGLE", 1, script, 0)
+            time.sleep(0.5)
+            check("K2 the same job of the admin does run", c.call("GET", "pwned") == b"1", reply)
+            c.call("DEL", "pwned", "job")
+
+        # Everybody logs in and stays until all are there, so that every server thread has clients.
+        sessions, errors = 240, []
+        ready = threading.Barrier(sessions + 1, timeout=60)
+        counted = threading.Event()
+
+        def session(i):
+            try:
+                name = "ab"[i % 2]
+                user, password = (("reader", READER), ("default", ADMIN), ("default", {"a": WRONG, "b": WRONG}))[i % 3]
+                with Conn(self.proxy, tls=i % 4 == 0, timeout=60) as c:
+                    # login and first commands in one packet
+                    c.send(encode("AUTH", f"{user}.{name}", password[name]) + encode("ACL", "WHOAMI") + encode("GET", "priv:secret"))
+                    first = [c.reply() for _ in range(3)]
+                    ready.wait()
+                    counted.wait(60)
+                    for n in range(50):
+                        c.send(encode("ECHO", f"{i}-{n}") + encode("GET", "pub:marker") + encode("GET", "priv:secret"))
+                    replies = [c.reply() for _ in range(150)]
+                if i % 3 == 2:
+                    assert all(map(is_error, first + replies)), ("intruder", first, replies[:3])
+                    return
+                private = f"private-{name}".encode()
+                assert first[:2] == [b"OK", user.encode()], (user, name, first)
+                assert first[2] == private if user == "default" else is_error(first[2]), (user, name, first)
+                for n in range(50):
+                    echo, marker, secret = replies[3 * n:3 * n + 3]
+                    assert (echo, marker) == (f"{i}-{n}".encode(), f"server-{name}".encode()), (user, name, echo, marker)
+                    assert secret == private if user == "default" else is_error(secret), (user, name, secret)
+            except Exception as err:  # reported below
+                errors.append(repr(err))
+
+        busy = {}
+
+        def watch():
+            try:
+                ready.wait()
+            except threading.BrokenBarrierError:
+                return  # a session failed and is reported
+            try:
+                for name in "ab":
+                    info = self.admin[name].call("INFO", "clients").decode()
+                    busy[name] = [line for line in info.split() if line.startswith("thread_") and not line.endswith(":0")]
+            finally:
+                counted.set()
+
+        watcher = threading.Thread(target=watch)
+        watcher.start()
+        run_threads(session, sessions)
+        watcher.join()
+        check(f"K3 {sessions} pipelining sessions, a third of them with a wrong password, stay apart", not errors, errors[:3])
+        check("K3 more than one server thread had clients", all(len(busy.get(n, [])) > 1 for n in "ab"), busy)
+
     # C. Reaching a server that was not named, or that the operator did not offer.
     def routing(self):
         c, reply = self.login("reader.a.pool", READER["b"])
@@ -480,12 +563,17 @@ def main():
         parser.add_argument(f"--{name}", type=int, required=True)
     for name in ("proxy-container", "small-container", "b-container"):
         parser.add_argument(f"--{name}", required=True)
-    suite = Suite(parser.parse_args())
-    for part in (suite.unauthorized, suite.escalation, suite.routing, suite.abuse, suite.backend_loss, suite.logs):
+    parser.add_argument("--server", required=True)
+    args = parser.parse_args()
+    suite = Suite(args)
+    extra = [suite.keydb] if args.server == "keydb" else []
+    for part in (suite.unauthorized, suite.escalation, *extra, suite.routing, suite.abuse, suite.backend_loss, suite.logs):
         try:
             part()
         except Exception as err:  # a broken step must not hide the others
             check(part.__name__, False, repr(err))
+    if not extra:
+        print("  SKIP  K1-K3 commands and threads of KeyDB: this is another server")
     print("  SKIP  A7 replay: Redis logins have no challenge, so a recorded login is as good as the password (use TLS)")
     print("  SKIP  C4-C6 routing label and namespaces: need Kubernetes, covered by the tests in src/discovery/kubernetes.rs")
     raise SystemExit(1 if failed else 0)

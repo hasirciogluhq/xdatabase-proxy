@@ -91,6 +91,14 @@ class Conn:
         self.send(encode(*args))
         return self.reply()
 
+    def first_line(self, data):
+        """Sends raw bytes and returns the first line of the answer, empty if the peer closes."""
+        self.send(data)
+        try:
+            return self.file.readline()
+        except ConnectionResetError:
+            return b""
+
     def rest(self):
         """Everything until the peer closes."""
         try:
@@ -103,9 +111,9 @@ def is_error(reply):
     return isinstance(reply, bytes) and reply.startswith(b"-")
 
 
-def exchange(port, data, half_close=True):
+def exchange(port, data, half_close=True, **kwargs):
     """Sends raw bytes and returns everything received until the peer closes."""
-    with Conn(port) as c:
+    with Conn(port, **kwargs) as c:
         try:
             c.send(data)
             if half_close:
@@ -125,9 +133,9 @@ class Suite:
             c = Conn(self.direct[name])
             assert c.call("AUTH", "default", ADMIN[name]) == b"OK"
             for command in (
-                ("ACL", "SETUSER", "reader", "reset", "on", f">{READER[name]}", "~pub:*", "+@read", "+ping", "+echo",
+                ("ACL", "SETUSER", "reader", "on", f">{READER[name]}", "~pub:*", "+@read", "+ping", "+echo",
                  "-@dangerous", "+acl|whoami"),
-                ("ACL", "SETUSER", "nobody", "reset", "on", f">{NOBODY[name]}", "+ping"),
+                ("ACL", "SETUSER", "nobody", "on", f">{NOBODY[name]}", "+ping"),
                 ("SET", "pub:marker", f"server-{name}"),
                 ("SET", "priv:secret", f"private-{name}"),
             ):
@@ -188,7 +196,32 @@ class Suite:
 
         got = exchange(self.proxy, b"PING\r\n" + b"\x16\x03\x01\x00\x05hello")
         check("A8 plaintext before TLS is refused", got.startswith(UNSUPPORTED), got)
+        self.other_protocols()
         check("A  users and data are unchanged", self.state() == before, "state changed")
+
+    def other_protocols(self):
+        """Dragonfly also serves HTTP on the Redis port, and memcached commands look like inline ones."""
+        http = "{} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n"
+        requests = [(r, http.format(r).encode()) for r in ("GET /", "GET /metrics", "POST /api")]
+        requests.append(("memcached get", b"get pub:marker\r\n"))
+        count = self.connections()
+        for what, data in requests:
+            for transport, kwargs in (("plaintext", {}), ("TLS", {"tls": True})):
+                got = exchange(self.proxy, data, half_close=False, **kwargs)
+                check(f"A9 {what} without a login is refused ({transport})",
+                      got.startswith(UNSUPPORTED) and got.count(b"\r\n") == 1, got)
+        check("A9 none of them reached a server", self.connections() == count, self.connections() - count)
+
+        for what, data in requests:
+            with Conn(self.proxy) as c:
+                assert c.call("AUTH", "nobody.a", NOBODY["a"]) == b"OK"
+                got = c.first_line(data)
+                check(f"A9 {what} behind a login is not HTTP or memcached", not got or got.startswith(b"-"), got)
+            # A server name routes without a login: the server itself has to refuse, as on a direct connection.
+            with Conn(self.direct["b"]) as direct, Conn(self.proxy, sni="b.redis.example.com") as c:
+                want, got = direct.first_line(data), c.first_line(data)
+                check(f"A9 {what} by server name is answered by the server ({got.decode().strip()[:40]})", got == want,
+                      (want, got))
 
     # B. Doing more than the user may.
     def escalation(self):

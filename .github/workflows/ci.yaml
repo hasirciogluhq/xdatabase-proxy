@@ -119,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db: [postgres, redis, valkey, clickhouse, mongodb]
+        db: [postgres, redis, valkey, dragonfly, clickhouse, mongodb]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

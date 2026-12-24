@@ -16,9 +16,11 @@ kubectl apply -k kubernetes/production/daemonset-hostport
 
 Straight from GitHub, pinned to a release:
 
+<!-- x-release-please-start-version -->
 ```bash
 kubectl apply -k "github.com/hasirciogluhq/xdatabase-proxy/kubernetes/production/nodeport?ref=v2.2.0"
 ```
+<!-- x-release-please-end -->
 
 ## Base
 
@@ -58,6 +60,7 @@ One replica, ClusterIP Service, debug logs, memory TLS and the image `ghcr.io/ha
 
 Create your own kustomization that references a variant and patches it:
 
+<!-- x-release-please-start-version -->
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -73,6 +76,7 @@ patches:
         path: /spec/template/spec/containers/0/env/-
         value: { name: WATCH_NAMESPACE, value: data }
 ```
+<!-- x-release-please-end -->
 
 ### Running Redis instead of PostgreSQL
 

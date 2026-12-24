@@ -2,7 +2,7 @@
 
 ![xdatabase-proxy banner](static/images/banner-en.jpeg)
 
-A small, dependency-light database connection router for PostgreSQL (and compatibles), Redis, ClickHouse, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
+A small database connection router written in Rust, for PostgreSQL (and compatibles), Redis, ClickHouse, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
 
 ```
 postgresql://user.<deployment>[.pool]@proxy:5432/db
@@ -45,14 +45,14 @@ Next up: MySQL / MariaDB (the hardest one, since the server speaks first and the
 
 | Concern | Implementation |
 | --- | --- |
-| PostgreSQL wire protocol | [`pgx/pgproto3`](https://github.com/jackc/pgx) |
+| PostgreSQL wire protocol | Small bounded reader for the startup phase only; everything after it is copied untouched |
 | Redis / ClickHouse login | Small bounded readers for the first `AUTH`/`HELLO` command and the native Hello packet |
-| SNI | ClientHello peeked with `crypto/tls`, then passed through or terminated |
-| Kubernetes | `client-go` shared informer with a route index (no polling, O(1) lookup) |
-| Logging | `log/slog` (JSON) |
-| TLS | `crypto/tls`, self-signed ECDSA P-256 generated on demand, TLS ≥ 1.2 |
+| SNI | ClientHello peeked with [`rustls`](https://github.com/rustls/rustls), then passed through or terminated |
+| Kubernetes | [`kube`](https://github.com/kube-rs/kube) watcher with a route index (no polling, O(1) lookup) |
+| Logging | `tracing` (JSON) |
+| TLS | `rustls` with `aws-lc-rs`, self-signed ECDSA P-256 generated on demand, TLS ≥ 1.2 |
 
-Layout: `pkg/` holds reusable pieces (`proxy` TCP server/pipe, `tlsutil`); `cmd/proxy/internal/` holds project-specific code (`config`, `route`, `discovery`, `postgres`, `gateway`, `protocol`, `tlsstore`, `health`).
+Written in Rust. `src/` holds one module per concern (`server`, `stream`, `postgres`, `gateway`, `protocol`, `route`, `discovery`, `tls`, `certstore`, `config`, `health`, `logging`), `tests/` the integration tests.
 
 ## Deployment
 
@@ -71,14 +71,16 @@ kubectl apply -k kubernetes/production/nodeport          # or .../daemonset-host
 kubectl apply -k kubernetes/development && kubectl apply -n xdatabase-proxy -f kubernetes/test/postgresql.yaml
 ```
 
-Pin the image to a version tag (`2.2.0`, `2.2`; image tags have no `v`) or digest in production. Images are multi-arch, distroless, non-root, and published with SBOM and provenance attestations.
+Pin the image to a version tag (`X.Y.Z` or `X.Y`; image tags have no `v`) or digest in production. Images are multi-arch, distroless, non-root, and published with SBOM and provenance attestations.
 
 **Container / VM** (static routing, no Kubernetes needed):
 
+<!-- x-release-please-start-version -->
 ```bash
-docker run -p 5432:5432 -e STATIC_BACKENDS="db1=10.0.0.5:5432,db1.pool=10.0.0.5:6432" \
+docker run -p 5432:5432 -e STATIC_BACKENDS="db1=db.internal:5432,db1.pool=db.internal:6432" \
   ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0
 ```
+<!-- x-release-please-end -->
 
 For Kubernetes discovery outside a cluster set `KUBECONFIG` (and optionally `KUBE_CONTEXT`).
 
@@ -125,23 +127,39 @@ Certificates are re-checked every 6 hours and hot-swapped, so cert-manager rotat
 
 ## Hardening
 
-- Startup packets are size-limited by `pgproto3` (10 kB), startup has a 10 s deadline, negotiation attempts are capped (no recursion).
+- Startup packets are size-limited (10 kB), startup has a 10 s deadline, negotiation attempts are capped (no recursion).
 - Redis/ClickHouse logins and TLS ClientHellos are read with fixed size limits and a 10 s deadline.
 - Connection cap, graceful shutdown: on SIGTERM the listener closes and sessions get 25 s to finish.
 - Startup parameters and passwords are never logged.
-- Minimal dependency set, `go mod verify`, `govulncheck` and Trivy in CI, Dependabot for Go modules, actions and base image.
+- Memory-safe Rust, `unsafe` is forbidden in this crate. The parsers of untrusted bytes are property tested with proptest and model checked with [Kani](https://github.com/model-checking/kani).
+- `cargo audit` and Trivy in CI, Dependabot for crates, actions and base image.
 - Pods run non-root with a read-only filesystem and all capabilities dropped.
 - `CancelRequest` is not routable (it carries no user); clients simply fall back to their own timeout.
 
 ## Development
 
+rustup installs the Rust version in `rust-toolchain.toml` by itself.
+
 ```bash
-go test -race ./...
+cargo test                  # unit, property and integration tests
+cargo clippy --all-targets -- -D warnings
+cargo kani                  # proofs for the parsers
 scripts/dev-run.sh          # proxy on :6432 → postgres on localhost:5432
+scripts/e2e.sh              # real databases in Docker
 scripts/local-deploy.sh     # build, load and deploy to a local cluster
 ```
 
-CI (`.github/workflows/ci.yaml`): format, vet, race tests, govulncheck, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, ClickHouse and MongoDB. Pushing a `v*` tag runs `publish.yaml`: multi-arch image, SBOM + provenance, GitHub release from `CHANGELOG.md`.
+CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, ClickHouse and MongoDB.
+
+## Releases
+
+`main` is the only long-lived branch, and [release-please](https://github.com/googleapis/release-please) manages every release from it:
+
+1. Pull requests with [Conventional Commit](https://www.conventionalcommits.org) messages (`fix:`, `feat:`, `feat!:`) are merged into `main`.
+2. release-please keeps a release pull request open with the next version and `CHANGELOG.md`.
+3. Merging it tags the version, runs the full CI, publishes the multi-arch image (SBOM + provenance) and then the GitHub release.
+
+Details: [docs/development.md](docs/development.md).
 
 ## License
 

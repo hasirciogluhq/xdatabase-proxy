@@ -7,24 +7,26 @@ Thanks for helping. Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first.
 ```bash
 git clone https://github.com/hasirciogluhq/xdatabase-proxy
 cd xdatabase-proxy
-go test -race ./...
+cargo test
 scripts/dev-run.sh        # needs a PostgreSQL on localhost:5432
 ```
 
-The Go version is set in `go.mod`. Project layout and rules are in [AGENTS.md](AGENTS.md) and [docs/development.md](docs/development.md).
+rustup installs the Rust version in `rust-toolchain.toml` by itself. Project layout and rules are in [AGENTS.md](AGENTS.md) and [docs/development.md](docs/development.md).
 
 ## Workflow
 
 1. Open an issue for larger changes so we can agree on the approach.
-2. Branch from `development` (`feature/...` or `fix/...`).
-3. Keep the change small and simple. Prefer the standard library and well-maintained libraries over hand-written protocol or Kubernetes code.
-4. Add or update tests. Run `gofmt -l .`, `go vet ./...` and `go test -race ./...`.
-5. Update `docs/`, add an entry under **Unreleased** in `CHANGELOG.md`, and update `AGENTS.md` if layout, commands or variables changed.
-6. Open a pull request against `development`. CI must pass.
+2. Branch from `main` (`feature/...` or `fix/...`).
+3. Keep the change small and simple. Prefer the standard library and well-maintained crates over hand-written TLS or Kubernetes code.
+4. Add or update tests. Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`, and `cargo kani` when a parser changed.
+5. Update `docs/`, and `AGENTS.md` if layout, commands or variables changed.
+6. Open a pull request against `main`. CI must pass.
 
 ## Commit messages
 
-Short imperative subject line, for example `Fix startup deadline handling`. Explain why in the body when it is not obvious.
+[Conventional Commits](https://www.conventionalcommits.org): `fix: apply the startup deadline to GSS requests`. Explain why in the body when it is not obvious.
+
+release-please derives the next version and `CHANGELOG.md` from them: `fix:` and `deps:` make a patch release, `feat:` a minor one, and `feat!:` or a `BREAKING CHANGE:` footer a major one. Other types (`docs:`, `ci:`, `test:`, `refactor:`, `chore:`) release nothing. Do not edit `CHANGELOG.md` or the version by hand.
 
 ## Reporting bugs and requesting features
 

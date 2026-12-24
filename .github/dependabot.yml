@@ -1,13 +1,21 @@
 version: 2
 updates:
-  - package-ecosystem: gomod
+  - package-ecosystem: cargo
     directory: /
     schedule: {interval: weekly}
+    commit-message: {prefix: deps}
     groups:
-      k8s: {patterns: ["k8s.io/*"]}
+      kubernetes: {patterns: ["kube", "k8s-openapi"]}
+      proptest: {patterns: ["proptest*"]}
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule: {interval: weekly}
+    commit-message: {prefix: deps}
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    commit-message: {prefix: ci}
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
+    commit-message: {prefix: deps}

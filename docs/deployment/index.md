@@ -22,7 +22,7 @@ All Kubernetes variants build on `kubernetes/base`: namespace `xdatabase-proxy`,
 
 | Image | Tags | Built from |
 | --- | --- | --- |
-| `ghcr.io/hasirciogluhq/xdatabase-proxy` | `2.2.0`, `2.2`, `latest` | Every `v*` git tag (git tag `v2.2.0` → image tag `2.2.0`) |
+| `ghcr.io/hasirciogluhq/xdatabase-proxy` | `X.Y.Z`, `X.Y`, `latest` | Every release (git tag `vX.Y.Z` → image tag `X.Y.Z`) |
 
 Images are linux/amd64 and linux/arm64, based on `gcr.io/distroless/static-debian12:nonroot`, with SBOM and SLSA provenance attestations. The binary is `/xdatabase-proxy`; ports 5432 and 8080 are exposed; the Docker HEALTHCHECK runs `/xdatabase-proxy -healthcheck`.
 
@@ -30,9 +30,11 @@ Pin a version or digest in production. `latest` follows the newest release.
 
 Verify provenance:
 
+<!-- x-release-please-start-version -->
 ```bash
 gh attestation verify oci://ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0 --owner hasirciogluhq
 ```
+<!-- x-release-please-end -->
 
 ## One instance per database type
 

@@ -6,7 +6,7 @@ nav_order: 1
 
 # Service labels
 
-Labels on Kubernetes Services read by the proxy. The informer only lists Services with `xdatabase-proxy-enabled=true` and `xdatabase-proxy-database-type=<DATABASE_TYPE>`.
+Labels on Kubernetes Services read by the proxy. The proxy only lists Services with `xdatabase-proxy-enabled=true` and `xdatabase-proxy-database-type=<DATABASE_TYPE>`.
 
 | Label | Values | Default | Effect |
 | --- | --- | --- | --- |

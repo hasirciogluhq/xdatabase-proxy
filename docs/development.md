@@ -8,48 +8,51 @@ nav_order: 18
 ## Layout
 
 ```
-cmd/proxy/main.go            wiring, signals, Kubernetes client, certificate refresh
-cmd/proxy/internal/          config, route, postgres, gateway, protocol, discovery, tlsstore, health
-pkg/                         reusable packages: proxy (TCP server, Pipe), tlsutil
+src/main.rs                  wiring, signals, Kubernetes client, certificate refresh
+src/                         config, server, stream, postgres, gateway, protocol, route, discovery, tls, certstore, health, logging
+tests/                       integration tests: handlers over real sockets, the real binary
 kubernetes/                  base, production/nodeport, production/daemonset-hostport, development, test
-scripts/                     dev-run.sh, local-deploy.sh, e2e.sh, create-release.sh
+scripts/                     dev-run.sh, local-deploy.sh, e2e.sh
 docs/                        this site (Jekyll, just-the-docs)
 static/images/               banners and screenshots, copied into the site at build time
-.github/workflows/           ci.yaml, publish.yaml, pages.yaml
+.github/workflows/           ci.yaml, release-please.yaml, publish.yaml, pages.yaml
 ```
 
 ## Commands
 
 ```bash
-go test -race ./...                             # unit and in-process tests
-gofmt -l . && go vet ./...                      # format and static checks
-go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+cargo test                                      # unit, property and integration tests
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo kani                                      # proofs for the parsers
+cargo audit                                     # known vulnerabilities
 scripts/dev-run.sh                              # proxy on :6432 against PostgreSQL on localhost:5432
 scripts/e2e.sh                                  # real databases in Docker
 scripts/local-deploy.sh                         # build and deploy to a local cluster
 kubectl kustomize kubernetes/production/nodeport
 ```
 
-The Go version is set in `go.mod` (currently 1.27.4). CI and the Dockerfile follow it.
+The Rust version is set in `rust-toolchain.toml`; rustup installs it on first use, CI too. The Dockerfile names the matching `rust` image.
 
-## Unit tests
+## Tests
 
-Handler tests use real local sockets and fake backends; discovery tests use the client-go fake clientset. No external service is needed.
+`cargo test` runs three kinds. None needs an external service.
 
-| Package | Covers |
-| --- | --- |
-| config | DATABASE_TYPE names, defaults and validation, SNI_TLS_MODE rules |
-| route | Login and host name parsing |
-| postgres | Plain and TLS routing, declined SSL, unknown deployment error, SNI after SSLRequest, direct TLS and its rejection without TLS, login wins over SNI, extra startup parameters forwarded |
-| gateway | SNI passthrough and terminate, unknown or missing SNI, plaintext refused for SNI-only protocols, Redis AUTH and HELLO AUTH (plain and over terminated TLS), ClickHouse Hello, routing label fallbacks and precedence, Redis error replies |
-| protocol | Redis and ClickHouse parsing, rejection of unroutable or oversized input, pipelined bytes kept |
-| discovery | Static table, informer add and delete, routing label, missing pooled label, ambiguous route warning, unknown destination port |
-| tlsstore | Generate once and reuse, renew own expiring certificate, no auto generation, file round trip |
-| pkg/proxy | Connection limit, shutdown timeout, accept errors do not stop the server |
+| Kind | Where | Covers |
+| --- | --- | --- |
+| Unit | `mod tests` in each module | Configuration rules, login and host parsing, protocol parsing, certificate generation and renewal, connection limit, drain and accept errors, Service index, routing labels, ambiguity warning, the watcher against a fake API server, log format, probes |
+| Property ([proptest](https://github.com/proptest-rs/proptest)) | next to the unit tests | Parsers never panic and survive a round trip, fragmentation of the input does not matter, reads are bounded, the Service index equals one built from scratch after any changes. Structured input uses `#[derive(Arbitrary)]` |
+| Integration | `tests/` | Both handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
+
+[Kani](https://github.com/model-checking/kani) proves for all inputs up to a bounded length that the parsers do not panic, overflow or read out of bounds. Proofs are the `#[kani::proof]` functions next to the parsers:
+
+```bash
+cargo install --locked kani-verifier && cargo kani setup    # once
+cargo kani
+```
 
 ## End-to-end tests with real databases
 
-`scripts/e2e.sh` needs only Docker, Go and openssl. It builds the proxy for the Docker host, creates a throw-away network and, per database, starts the server, the proxy (the binary mounted into a `busybox` container) and runs the database's own CLI in a client container.
+`scripts/e2e.sh` needs Docker, openssl, Rust and [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with zig (`pip install ziglang`). It builds a static binary for the Docker host (or takes the one in `E2E_BINARY`), creates a throw-away network and, per database, starts the server, the proxy (the binary mounted into a `busybox` container) and runs the database's own CLI in a client container.
 
 | Set | Image (default) | Checks |
 | --- | --- | --- |
@@ -68,29 +71,37 @@ Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS),
 
 ## CI
 
-`ci.yaml` runs on pushes and pull requests to main and development, and is called by `publish.yaml` for tags. Jobs run in parallel:
+`ci.yaml` runs on pushes to main and on pull requests to main, and is called by `publish.yaml` for releases. Jobs run in parallel:
 
 | Job | Does |
 | --- | --- |
-| test | gofmt, `go mod verify`, vet, race tests with coverage |
-| vulncheck | govulncheck |
-| manifests | Kustomize rendering of every variant |
-| image | Binaries built on the runner, packaged with `--build-arg SRC=prebuilt`, Trivy scan |
+| test | rustfmt, Clippy, `cargo test` |
+| kani | Proofs for the parsers |
+| audit | `cargo audit` |
+| manifests | Kustomize rendering of the production variants |
+| binaries | Static linux/amd64 and linux/arm64 binaries, used by the next two jobs and by `publish.yaml` |
+| image | Binary packaged with `--build-arg SRC=prebuilt`, Trivy scan |
 | e2e | `scripts/e2e.sh`, one job per database |
 
 `docker build .` without arguments compiles inside Docker and is what users run locally; CI does not exercise that path.
 
 ## Release
 
-1. Move the Unreleased entries in `CHANGELOG.md` under a new version heading, for example `## [2.2.0] - 2026-12-01`, on main.
-2. Run `scripts/create-release.sh 2.2.0` on a clean main, or tag `v2.2.0` and push the tag yourself.
-3. `publish.yaml` runs the whole CI first. Only if it passes does it build linux/amd64 and linux/arm64 images, push `ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0` and `:2.2` (and `latest`) with SBOM and provenance, and create the GitHub release from that CHANGELOG section.
+[release-please](https://github.com/googleapis/release-please) does the bookkeeping. Commits follow [Conventional Commits](https://www.conventionalcommits.org): `fix:` and `deps:` lead to a patch version, `feat:` to a minor and `!` or `BREAKING CHANGE:` to a major one.
 
-If CI fails nothing is published: fix the problem, delete the tag (`git push --delete origin v2.2.0`) and tag again. Only tags publish images; branch pushes run CI only.
+1. Merge a pull request into `main`. With a squash merge its title becomes the commit message, so it must be a Conventional Commit. `release-please.yaml` opens or updates a release pull request with the next version in `Cargo.toml`, `Cargo.lock` and the docs, and the new `CHANGELOG.md` section.
+2. Merge that pull request. It creates the tag and a draft GitHub release, then calls `publish.yaml`.
+3. `publish.yaml` runs the whole CI. Only if it passes does it push `ghcr.io/hasirciogluhq/xdatabase-proxy` with the tags `X.Y.Z`, `X.Y` and `latest`, with SBOM and provenance, and make the release public.
+
+If publishing fails nothing is public. Re-run the failed jobs, or start `publish.yaml` by hand with the tag selected as the ref. To choose a version yourself, add the footer `Release-As: X.Y.Z` to a commit.
+
+One-time setting: the tag ruleset of this repository lets only administrators and maintainers create tags, so release-please needs a token of one. Create a fine-grained personal access token for this repository with read and write access to Contents, Issues and Pull requests, and save it as the Actions secret `RELEASE_PLEASE_TOKEN`. CI then also runs on the release pull request. Without the secret the workflow falls back to `GITHUB_TOKEN`, which works only if tag creation is not restricted and Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" is on.
+
+Version numbers in the docs stand between `x-release-please-start-version` and `x-release-please-end` comments. Only the first `X.Y.Z` on each line inside is replaced, so keep IP addresses out of these blocks.
 
 ## Branches
 
-`development` is the working branch; `main` is released. Merge development into main for a release.
+`main` is the only long-lived branch. Work happens on short-lived branches that are merged into it by pull request.
 
 ## Documentation
 
@@ -99,7 +110,7 @@ This site builds from `docs/` with GitHub Pages. `pages.yaml` deploys it on ever
 Rules for every change:
 
 1. Update the page in `docs/` that describes the behaviour.
-2. Add a line under Unreleased in `CHANGELOG.md`.
+2. Use Conventional Commit messages; `CHANGELOG.md` is generated from them.
 3. Update `AGENTS.md` if layout, commands, variables or rules changed.
 4. Add or update tests, and an e2e check when routing behaviour changes.
 
@@ -112,12 +123,13 @@ docker run --rm -p 4000:4000 -v "$PWD:/srv/jekyll" jekyll/jekyll:4 jekyll serve 
 
 ## Adding a database protocol
 
-If the login arrives in the first client message, implement the gateway `Login` interface in `cmd/proxy/internal/protocol`:
+If the login arrives in the first client message, add a parser in `src/protocol/` that implements the `Login` trait:
 
-```go
-Read(r *bufio.Reader) (user string, forward func(plain string) []byte, err error)
-// optional, for protocol-level error replies:
-WriteError(w io.Writer, msg string)
+```rust
+const MAX_LEN: usize;                                    // longest message to buffer
+fn parse(input: &[u8]) -> Parsed<(Self, usize)>;         // Ok(None): more bytes needed
+fn user(&self) -> &[u8];
+fn encode_as(&self, user: &[u8]) -> Vec<u8>;             // the message for the backend
 ```
 
-Bound every size, then plug it into `gateway.Handler` in `main.go`. If the protocol needs its own negotiation, write a handler that implements `pkg/proxy.Handler` next to `postgres`. In both cases use `route.Resolver`, accept the new `DATABASE_TYPE` in `config`, add its default strategies to `defaultRouting` in `main.go`, add unit tests and an `e2e.sh` set, and document it under Databases and Configuration.
+Give it unit tests, a proptest and a Kani proof, then add it to `gateway::Login`. If the protocol needs its own negotiation, write a handler that implements `server::Handler` next to `postgres`. In both cases use `route::Resolver`, accept the new `DATABASE_TYPE` and its default strategies in `config`, add an integration test and an `e2e.sh` set, and document it under Databases and Configuration.

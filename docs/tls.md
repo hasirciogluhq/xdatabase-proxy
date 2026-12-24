@@ -74,7 +74,7 @@ Set `TLS_SECRET_NAME=xdatabase-proxy-tls` and `TLS_AUTO_GENERATE=false`. The pro
 
 ## Protocol settings
 
-- Minimum TLS 1.2, Go default cipher suites and curves.
+- Minimum TLS 1.2. TLS 1.3 suites, and for TLS 1.2 ECDHE with AES-GCM or ChaCha20-Poly1305; no CBC suites. The hybrid post-quantum key exchange X25519MLKEM768 is used with clients that support it.
 - One certificate for every server name.
 - PostgreSQL direct TLS advertises ALPN `postgresql`, as PostgreSQL 17 requires.
 - Client certificates are not requested. Certificate authentication against the backend therefore needs SNI passthrough.

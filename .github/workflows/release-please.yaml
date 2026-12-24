@@ -1,0 +1,43 @@
+name: Release Please
+
+# Keeps a release pull request open on main with the next version and changelog,
+# derived from the Conventional Commits since the last release. Merging that
+# pull request tags the release and publishes it.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write # labels
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          target-branch: main
+          # GITHUB_TOKEN may not create tags where a ruleset restricts them, and
+          # its pull requests start no CI. See docs/development.md.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+  # Tags created with GITHUB_TOKEN start no workflow, so publishing is called directly.
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/publish.yaml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write

@@ -6,7 +6,7 @@
 # database's own CLI. The host needs Docker, Rust and cargo-zigbuild
 # (with zig), which links a static linux binary from any system.
 #
-#   scripts/e2e.sh                        # postgres, redis, valkey, clickhouse, mongodb
+#   scripts/e2e.sh                        # postgres, redis, valkey, keydb, clickhouse, mongodb
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
 #
 # E2E_BINARY=path uses an existing static linux binary instead of building one.
@@ -16,6 +16,7 @@
 #   E2E_PG_IMAGE     PostgreSQL server and psql, version 17 or newer for direct TLS (default postgres:17-alpine)
 #   E2E_REDIS_IMAGE  Redis server and redis-cli (default redis:7-alpine)
 #   E2E_VALKEY_IMAGE Valkey server and valkey-cli (default valkey/valkey:8-alpine)
+#   E2E_KEYDB_IMAGE  KeyDB server and keydb-cli (default eqalpha/keydb:alpine)
 #   E2E_CH_IMAGE     ClickHouse server and clickhouse-client (default clickhouse/clickhouse-server:latest-alpine)
 #   E2E_MONGO_IMAGE  MongoDB server and mongosh (default mongo:8)
 set -uo pipefail
@@ -25,9 +26,10 @@ PROXY_IMAGE=${E2E_PROXY_IMAGE:-busybox:1.37}
 PG_IMAGE=${E2E_PG_IMAGE:-postgres:17-alpine}
 REDIS_IMAGE=${E2E_REDIS_IMAGE:-redis:7-alpine}
 VALKEY_IMAGE=${E2E_VALKEY_IMAGE:-valkey/valkey:8-alpine}
+KEYDB_IMAGE=${E2E_KEYDB_IMAGE:-eqalpha/keydb:alpine}
 CH_IMAGE=${E2E_CH_IMAGE:-clickhouse/clickhouse-server:latest-alpine}
 MONGO_IMAGE=${E2E_MONGO_IMAGE:-mongo:8}
-ONLY=${E2E_ONLY:-"postgres redis valkey clickhouse mongodb"}
+ONLY=${E2E_ONLY:-"postgres redis valkey keydb clickhouse mongodb"}
 ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports)
 
 NET="xdp-e2e-$$"
@@ -190,6 +192,10 @@ test_valkey() {
   redis_like valkey "$VALKEY_IMAGE" valkey && redis_security valkey "$VALKEY_IMAGE" valkey
 }
 
+test_keydb() {
+  redis_like keydb "$KEYDB_IMAGE" keydb && redis_security keydb "$KEYDB_IMAGE" keydb
+}
+
 test_mongodb() {
   echo "== mongodb ($MONGO_IMAGE)"
   # mongod with a throw-away certificate made on the host (the image may not ship openssl);
@@ -240,6 +246,7 @@ for t in $ONLY; do
     postgres|postgresql) test_postgres || FAILED=1 ;;
     redis) test_redis || FAILED=1 ;;
     valkey) test_valkey || FAILED=1 ;;
+    keydb) test_keydb || FAILED=1 ;;
     clickhouse) test_clickhouse || FAILED=1 ;;
     mongodb|mongo) test_mongodb || FAILED=1 ;;
     *) echo "unknown test set: $t"; FAILED=1 ;;

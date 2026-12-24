@@ -6,11 +6,11 @@ nav_order: 2
 
 # Redis
 
-`DATABASE_TYPE=redis`, or `valkey` for [Valkey](https://valkey.io). Usually with `PROXY_START_PORT=6379`.
+`DATABASE_TYPE=redis`, `valkey` for [Valkey](https://valkey.io) or `dragonfly` for [Dragonfly](https://www.dragonflydb.io). Usually with `PROXY_START_PORT=6379`.
 
-Works with Redis 6 or newer (ACL users) and with Valkey. Both are tested end to end with real servers. Other protocol-compatible servers such as KeyDB and Dragonfly should work too (not tested). Default routing: username and sni.
+Works with Redis 6 or newer (ACL users) with Valkey and with Dragonfly. All three are tested end to end with real servers. Other protocol-compatible servers such as KeyDB should work too (not tested). Default routing: username and sni.
 
-`valkey` is another name for `redis`: the behaviour is the same, and Services keep the label `xdatabase-proxy-database-type: redis`. Everything below holds for both; use `valkey-cli` in place of `redis-cli`.
+`valkey` and `dragonfly` are other names for `redis`: the behaviour is the same, and Services keep the label `xdatabase-proxy-database-type: redis`. Everything below holds for all of them. With Valkey you can use `valkey-cli` in place of `redis-cli`.
 
 ## Connecting by username
 
@@ -64,6 +64,13 @@ If the server name has no route, or the Service forbids sni, the proxy falls bac
 ## TLS for username routing
 
 Username routing always terminates TLS at the proxy, because the user is inside the encrypted stream. The proxy uses its certificate (auto self-signed by default, so clients need `--insecure` or your own certificate). Plaintext connections are routed by username too. With `TLS_ENABLED=false`, TLS clients can only use SNI passthrough routes.
+
+## Dragonfly
+
+Dragonfly also answers HTTP on its Redis port. The web console asks for the password, but `/metrics` does not.
+
+- Username routing never lets HTTP through: the first message must be a Redis login.
+- SNI routing does: whoever knows the host name can read `/metrics` without a login, as on a direct connection. Start Dragonfly with `--primary_port_http_enabled=false`, or allow only `username` with the [routing label](../routing-strategies.md) if you do not want that. Static backends always allow both strategies.
 
 ## Errors
 

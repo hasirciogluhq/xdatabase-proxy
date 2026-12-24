@@ -29,7 +29,7 @@ The proxy watches Services and keeps an in-memory index. Label the Service of ea
 | Label | Required | Meaning |
 | --- | --- | --- |
 | xdatabase-proxy-enabled | yes | Must be `"true"` |
-| xdatabase-proxy-database-type | yes | Must equal the proxy's `DATABASE_TYPE`: `postgresql` (also for compatible products), `redis` (also for Valkey), `clickhouse`, `mongodb` or `tls` |
+| xdatabase-proxy-database-type | yes | Must equal the proxy's `DATABASE_TYPE`: `postgresql` (also for compatible products), `redis` (also for Valkey and Dragonfly), `clickhouse`, `mongodb` or `tls` |
 | xdatabase-proxy-deployment-id | yes | The deployment part of the login or host name |
 | xdatabase-proxy-pooled | no | `"true"` marks the pooled endpoint. Anything else or missing means direct |
 | xdatabase-proxy-destination-port | no | Port number or port name of the Service to use. Default is the first port. A value that matches no port is an error |

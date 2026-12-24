@@ -408,7 +408,7 @@ async fn refused_logins_never_reach_a_backend() {
         (b"\x05\xa0\0\0\x01alice.db1.pool\0proof".to_vec(), "client too old"),
         (no_plugins, "client too old"),
         (b"\x03select 1".to_vec(), "malformed login"),
-        (cut, "invalid length"),
+        (cut, "malformed login"),
         (vec![], "malformed login"),
     ] {
         let mut client = Client::connect(addr).await;

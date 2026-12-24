@@ -37,7 +37,8 @@ impl Proxy {
             .unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
-        while !line.contains(r#""msg":"listening""#) {
+        // The port has always been a string in this line.
+        while !line.contains(&format!(r#""msg":"listening","port":"{port}""#)) {
             line.clear();
             assert_ne!(stdout.read_line(&mut line).unwrap(), 0, "exited before listening");
         }

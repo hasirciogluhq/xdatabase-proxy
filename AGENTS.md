@@ -4,30 +4,32 @@ Guide for AI coding agents working on this repository. Read this first. It is sh
 
 PROJECT
 
-XDatabase Proxy is a database connection router written in Go. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis and ClickHouse. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
+XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis and ClickHouse. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
 
-Module path: github.com/hasirciogluhq/xdatabase-proxy. The Go version is the one in go.mod.
+One crate, xdatabase-proxy: a library with a thin binary. The Rust version is the one in rust-toolchain.toml.
 
 LAYOUT
 
-cmd/proxy/main.go wires everything, handles signals, builds the Kubernetes client.
-cmd/proxy/internal/config reads environment variables and validates them.
-cmd/proxy/internal/postgres is the connection handler: startup negotiation, user parsing, dial, pipe.
-cmd/proxy/internal/route holds the routing key, strategies (username, sni) and the resolver contract.
-cmd/proxy/internal/gateway routes Redis, ClickHouse, MongoDB and generic TLS connections: SNI passthrough or username routing.
-cmd/proxy/internal/protocol reads the login of Redis and ClickHouse from the first client message.
-cmd/proxy/internal/discovery has the static table and the Kubernetes informer resolver.
-cmd/proxy/internal/tlsstore stores certificates in a file, a Kubernetes Secret or memory.
-cmd/proxy/internal/health serves health and ready.
-pkg/proxy is a generic TCP server with a connection limit, graceful shutdown and a pipe helper.
-pkg/tlsutil creates and inspects self-signed certificates.
+src/main.rs wires everything, handles signals, builds the Kubernetes client.
+src/config.rs reads environment variables and validates them. It also holds the default routing strategies per database type.
+src/server.rs is a generic TCP server with a connection limit, accept back-off and graceful shutdown.
+src/stream.rs has the peekable stream, dialling and the bidirectional pipe.
+src/postgres.rs is the PostgreSQL handler: startup negotiation, user parsing, dial, pipe.
+src/gateway.rs routes Redis, ClickHouse, MongoDB and generic TLS connections: SNI passthrough or username routing.
+src/protocol.rs and src/protocol hold the parsers of the first client message: postgres, redis, clickhouse and tls (ClientHello).
+src/route.rs holds the routing key, strategies (username, sni) and the resolver contract.
+src/discovery.rs has the static table, src/discovery/kubernetes.rs the Service watcher and its route index.
+src/tls.rs creates and inspects self-signed certificates and builds the TLS acceptors.
+src/certstore.rs stores certificates in a file, a Kubernetes Secret or memory.
+src/health.rs serves health and ready. src/logging.rs writes the JSON logs.
+tests holds integration tests: handlers over real sockets (postgres.rs, gateway.rs) and the real binary (binary.rs).
 kubernetes holds Kustomize bases: base, production/nodeport, production/daemonset-hostport, development, test.
-scripts holds dev-run.sh, local-deploy.sh, create-release.sh and e2e.sh (real databases in Docker, queried with their own CLIs).
+scripts holds dev-run.sh, local-deploy.sh and e2e.sh (real databases in Docker, queried with their own CLIs).
 docs is the documentation site, built with Jekyll and just-the-docs.
 static/images holds banners and a screenshot.
-.github/workflows holds ci.yaml, publish.yaml and pages.yaml.
+.github/workflows holds ci.yaml, release-please.yaml, publish.yaml and pages.yaml.
 
-Rule: pkg contains code that knows nothing about this product. cmd/proxy/internal contains product logic. Do not import internal from pkg.
+Rule: parsers in src/protocol are pure functions from bytes to a result. They do no I/O.
 
 WHERE TO READ MORE
 
@@ -53,26 +55,28 @@ Contribution process: CONTRIBUTING.md. Conduct: CODE_OF_CONDUCT.md. Vulnerabilit
 
 COMMANDS
 
-Run all tests with the race detector: go test -race ./...
-Format check: gofmt -l .
-Static checks: go vet ./...
+Run all tests: cargo test
+Format check: cargo fmt --check
+Static checks: cargo clippy --all-targets -- -D warnings
+Model checking of the parsers: cargo kani (install: cargo install --locked kani-verifier, then cargo kani setup)
 Run locally: scripts/dev-run.sh
 End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, clickhouse, mongodb; see docs/development.md for image variables)
 Render a manifest variant: kubectl kustomize kubernetes/production/nodeport
-Vulnerability scan: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+Vulnerability scan: cargo audit
 
 CODING RULES
 
-Write the simplest code that works. Prefer the standard library. Use maintained libraries for protocols and Kubernetes instead of writing them again: pgx pgproto3 for the PostgreSQL wire format, client-go informers for watching Services. Do not write watch loops, wire parsers or YAML parsers by hand.
-Add a dependency only when it removes real code and has a good maintenance record. Keep go.mod small and run go mod tidy.
-No factory or strategy layers without a second implementation that needs them. Interfaces are defined by the consumer.
-Log with log/slog. Never log startup parameters, passwords or backend addresses to clients.
+Write the simplest code that works. Prefer the standard library. Use maintained crates for TLS (rustls), HTTP (hyper) and Kubernetes (kube watcher) instead of writing them again. Only the first message of each database protocol is parsed by hand. Such a parser must have a size limit, unit tests, a proptest and a Kani proof.
+unsafe code is forbidden.
+Add a dependency only when it removes real code and has a good maintenance record. Keep Cargo.toml small, disable default features that are not needed, and commit Cargo.lock.
+No factory or strategy layers without a second implementation that needs them. Traits exist only for that.
+Log with tracing. Never log startup parameters, passwords or backend addresses to clients.
 Treat everything a client sends before login as hostile: bound sizes, set deadlines, cap loops.
 Match the style of the surrounding code and keep comments short and useful.
 
 BEHAVIOUR TO PRESERVE
 
-Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in main.go apply (postgresql username, redis and clickhouse both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql.
+Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis and clickhouse both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql.
 
 Last dot separated part of the user is the deployment, unless it is the word pool, then the part before it is. The proxy sends the plain user to the backend.
 If database is empty or equals the full login, the backend gets postgres.
@@ -83,17 +87,17 @@ Configuration is environment variables only. Removed variables are listed in doc
 
 TESTING
 
-Every behaviour change needs a test. Handler tests use real local sockets and a fake backend. Discovery tests use the client-go fake clientset. Do not add tests that need external services to go test. Real database tests live in scripts/e2e.sh and run in the e2e matrix job of ci.yaml. Add a check there when routing behaviour changes. Use the latest major versions of GitHub Actions.
+Every behaviour change needs a test. Handler tests use real local sockets and a fake backend. Property tests use proptest, with derive(Arbitrary) for structured input. Kani proofs live in the module they prove, behind cfg(kani). Discovery tests use a fake API server in process. Do not add tests that need external services to cargo test. Real database tests live in scripts/e2e.sh and run in the e2e matrix job of ci.yaml. Add a check there when routing behaviour changes. Use the latest major versions of GitHub Actions.
 
 WORKFLOW RULES FOR EVERY CHANGE
 
 1. Update the matching page in docs.
-2. Add an entry under Unreleased in CHANGELOG.md in the right section: Added, Changed, Fixed, Removed or Security. Mention breaking changes clearly.
+2. Use Conventional Commit messages (feat, fix, deps, docs, ci, test, refactor, chore; ! or a BREAKING CHANGE footer for breaking changes). release-please derives the version and CHANGELOG.md from them, so do not edit CHANGELOG.md or versions by hand.
 3. Update this file when layout, commands, variables or rules change.
-4. Run tests, vet and gofmt before finishing.
+4. Run cargo fmt, clippy and the tests before finishing, and cargo kani when a parser changed.
 5. Do not commit or push unless the user asks.
 
-Branches: development is the working branch, main is released. Tags starting with v publish a release image and a GitHub release.
+Branches: development is the working branch, main is released. release-please keeps a release pull request open on main; merging it creates the v tag, the image and the GitHub release. Version numbers in README and docs that it must update stand between x-release-please markers.
 Image names in static/images are banner-en.jpeg, banner-tr.jpeg, banner-default.jpeg and psql-tls-connection.png. Use descriptive lowercase names with hyphens for new files.
 
 PUBLISHING

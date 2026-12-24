@@ -24,7 +24,7 @@ Use it for VMs, containers, tests, or databases outside Kubernetes.
 
 ## Kubernetes
 
-The proxy watches Services through a client-go informer and keeps an in-memory index. Label the Service of each database endpoint:
+The proxy watches Services and keeps an in-memory index. Label the Service of each database endpoint:
 
 | Label | Required | Meaning |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ spec:
 ## Behaviour
 
 - Changes are picked up as soon as the watch event arrives, normally well under a second. No restart is needed.
-- The informer resyncs every 10 minutes as a safety net and reconnects by itself after API server outages; existing routes stay usable meanwhile.
+- The watch reconnects by itself after API server outages and then lists all Services again; existing routes stay usable meanwhile.
 - The proxy only becomes ready after the first full list of Services has synced.
 - Services without a deployment id or without ports are ignored.
 - Services whose routing label does not allow the client's strategy are skipped.

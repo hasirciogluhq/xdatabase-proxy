@@ -27,7 +27,7 @@ If applicable, add logs or screenshots to help explain your problem.
 
 - Kubernetes Version: [e.g. 1.25.0, 1.26.0, 1.31.0, etc.]
 - Kubernetes Type: [e.g. GKE, EKS, AKS, K3S, K8S, etc.]
-- Go Version: [e.g. 1.21]
+- Rust Version, if built from source: [e.g. 1.97]
 - Proxy Version: [e.g. v1.0.0]
 - Database Type: [e.g. MySQL, PostgreSQL, MongoDB, etc.]
 

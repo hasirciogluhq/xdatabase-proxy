@@ -7,6 +7,17 @@ nav_order: 14
 
 Releases follow semantic versioning. Image tags have no `v`: git tag `v2.2.0` is image `ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0`. The full history is in the [changelog](https://github.com/hasirciogluhq/xdatabase-proxy/blob/main/CHANGELOG.md).
 
+## 2.2.x to 2.3.0
+
+The proxy is rewritten in Rust. Variables, labels, ports, probes, routing, log messages, image name and manifests stay the same, so replacing the image is the whole upgrade. What differs:
+
+- **TLS 1.2 clients** need an ECDHE key exchange with AES-GCM or ChaCha20-Poly1305. The old CBC cipher suites, which Go still offered, are gone. PostgreSQL, Redis and ClickHouse clients built on OpenSSL 1.0.1 or newer are fine.
+- The ambiguous route warning is now a JSON line on standard output like every other message.
+- The text in `error` log fields can differ. The `msg` values are the same, apart from a few new ones in [Log messages](reference/log-messages.md).
+- The Go packages `pkg/proxy` and `pkg/tlsutil` no longer exist.
+
+Certificates that older versions stored in files or in the Secret are used and renewed as before.
+
 ## 2.1.x to 2.2.0
 
 - **Breaking:** an `xdatabase-proxy-destination-port` label that matches no port of the Service now fails the connection instead of silently using the first port. Check your labels before upgrading:

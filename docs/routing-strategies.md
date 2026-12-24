@@ -17,7 +17,7 @@ A connection reaches a backend either by **username** (the login carries the dep
 | mongodb | no | yes | sni |
 | tls | no | yes | sni |
 
-These defaults live in `cmd/proxy/main.go` (`defaultRouting`).
+These defaults live in `src/config.rs` (`DatabaseType::default_routing`).
 
 ## The routing label
 

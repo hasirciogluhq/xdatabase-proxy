@@ -12,7 +12,7 @@ Served on `HEALTH_SERVER_PORT` (default 8080), plain HTTP.
 | Path | 200 body | Meaning |
 | --- | --- | --- |
 | /health | `ok` | The process is alive |
-| /ready | `ready` | Startup finished (configuration, Kubernetes informer synced, certificate loaded, listener open). Otherwise `503 not ready` |
+| /ready | `ready` | Startup finished (configuration, Services listed, certificate loaded, listener open). Otherwise `503 not ready` |
 
 The binary has a built-in check: `/xdatabase-proxy -healthcheck` requests `http://127.0.0.1:$HEALTH_SERVER_PORT/health` and exits 0 or 1. It is the Docker HEALTHCHECK, so `docker ps` shows the state.
 
@@ -20,7 +20,7 @@ The binary has a built-in check: `/xdatabase-proxy -healthcheck` requests `http:
 
 1. Read and validate configuration (exit 1 on error).
 2. Start the health server; `/ready` returns 503.
-3. Connect to the Kubernetes API if needed and wait for the Service informer to sync.
+3. Connect to the Kubernetes API if needed and wait for the first complete Service list.
 4. Load or generate the certificate if TLS is enabled.
 5. Open the listener, set `/ready` to 200, log `listening`.
 
@@ -39,7 +39,7 @@ On SIGTERM or SIGINT:
 
 ## Logs
 
-JSON on standard output through `log/slog`, one object per line:
+JSON on standard output one object per line:
 
 ```json
 {"time":"2026-11-18T10:00:00Z","level":"WARN","msg":"resolve failed","remote":"10.0.0.7:51234","deployment":"orders","pooled":false,"via":"username","error":"no service for deployment \"orders\" (pooled=false)"}
@@ -55,7 +55,7 @@ JSON on standard output through `log/slog`, one object per line:
 
 Levels: INFO for lifecycle, WARN for routing problems and degraded operation, ERROR for backend dial failures, DEBUG for every session start and client side failure. `DEBUG=true` is safe in production for troubleshooting: startup parameters and passwords are never logged.
 
-The ambiguous route warning from Kubernetes discovery is written through the default logger, so it appears on standard error in text form. Full list: [Log messages](reference/log-messages.md).
+Full list: [Log messages](reference/log-messages.md).
 
 ## Monitoring
 
@@ -75,7 +75,7 @@ There is no metrics endpoint. Useful signals:
 
 ## Sizing
 
-A session costs two sockets, two copy goroutines and small buffers; CPU use is dominated by TLS termination. The manifests request 100m CPU and 64Mi memory and limit memory to 512Mi, which handles thousands of idle sessions. For very large fleets raise `MAX_CONNECTIONS`, the file descriptor limit (at least twice the connection count) and the CPU request together. SNI passthrough costs less CPU than termination.
+A session costs two sockets, one task and two 16 KiB copy buffers; CPU use is dominated by TLS termination. The manifests request 100m CPU and 64Mi memory and limit memory to 512Mi, which handles thousands of idle sessions. For very large fleets raise `MAX_CONNECTIONS`, the file descriptor limit (at least twice the connection count) and the CPU request together. SNI passthrough costs less CPU than termination.
 
 ## Troubleshooting
 
@@ -85,7 +85,7 @@ A session costs two sockets, two copy goroutines and small buffers; CPU use is d
 | `backend unavailable` | Service DNS fails or backend down | `dial failed` shows the address; test it from the proxy pod |
 | Wrong backend reached | Several Services share a route, often a pooler without `xdatabase-proxy-pooled` | `several services match one route` lists the candidates |
 | `resolve failed … matches no port` | `xdatabase-proxy-destination-port` names a port the Service does not have | Fix the label or the Service ports |
-| Pod not ready | API server unreachable, informer not synced, or TLS Secret cannot be read or created | Pod log, RBAC for services and the Secret |
+| Pod not ready | API server unreachable, Services not listed yet, or TLS Secret cannot be read or created | Pod log, RBAC for services and the Secret |
 | `sslmode=require` refused | `TLS_ENABLED=false` | Configuration |
 | `verify-full` fails | Self-signed certificate or name mismatch | Provide your own certificate, see [TLS](tls.md) |
 | SNI client closed at once | No route for the host, route forbids sni, client sent no SNI (connected by IP), or plaintext MongoDB | `DEBUG=true`, `sni route unavailable` |

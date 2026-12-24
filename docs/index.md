@@ -8,7 +8,10 @@ permalink: /
 
 XDatabase Proxy is a small, dependency-light database connection router. Clients connect to one endpoint. The proxy looks at the login or at the TLS server name, finds the matching backend and forwards the connection. Behind one address you can run hundreds of databases, each with a direct and a pooled endpoint, without handing out internal host names.
 
-These docs describe the code on `main`, currently release **v2.2.0** (image `ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0`). Version changes and upgrade checks are in [Upgrading](upgrading.md).
+<!-- x-release-please-start-version -->
+These docs describe the code on `main`, currently release **v2.2.0** (image `ghcr.io/hasirciogluhq/xdatabase-proxy`, tags without `v`).
+<!-- x-release-please-end -->
+Version changes and upgrade checks are in [Upgrading](upgrading.md).
 
 ![psql connected through the proxy with TLS]({{ site.baseurl }}/assets/images/psql-tls-connection.png)
 
@@ -30,7 +33,7 @@ One proxy process serves one database type. Run one instance (or one Deployment)
 
 - **Routes by username.** The login `alice.db-prod.pool` goes to the pooled endpoint of deployment `db-prod`. The backend sees the user `alice`.
 - **Routes by TLS server name (SNI).** A client connecting to `db-prod.pool.example.com` reaches the same endpoint. TLS is passed through to the backend or terminated at the proxy, your choice.
-- **Discovers backends** from labelled Kubernetes Services, live through an informer, or from a static list for VMs and containers.
+- **Discovers backends** from labelled Kubernetes Services, live through a watch, or from a static list for VMs and containers.
 - **Terminates TLS** for clients with a certificate from a file, a Kubernetes Secret or memory, and can create and renew its own self-signed one. Rotated certificates are picked up without a restart.
 - **Runs anywhere**: Deployment behind a NodePort, DaemonSet on host ports, plain container, VM or bare metal.
 - **Ships hardened**: distroless, non-root, multi-architecture image with SBOM and provenance.

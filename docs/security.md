@@ -22,7 +22,9 @@ The proxy sits on a network edge and talks to unauthenticated clients before any
 | Sessions | When one side closes, the other is closed too, so no half-open sessions pile up |
 | Errors | Client messages never contain backend addresses or internal errors |
 | Logs | Startup parameters, passwords and first messages are never logged |
-| TLS | Minimum TLS 1.2, Go defaults for ciphers; private keys of generated certificates written with mode 0600 |
+| TLS | Minimum TLS 1.2, AEAD ciphers with forward secrecy only; private keys of generated certificates written with mode 0600 |
+
+The crate forbids `unsafe` code. The parsers of the first message (PostgreSQL, Redis, ClickHouse, TLS record, login and host names) are model checked with Kani for bounded inputs and property tested with proptest: no input makes them panic, read out of bounds or accept more than the limits above.
 
 ## Kubernetes permissions
 
@@ -51,8 +53,8 @@ The manifests run as non-root with a read-only root filesystem, no privilege esc
 
 ## Supply chain
 
-- Direct dependencies are pgx (only pgproto3 is used) and client-go with its modules. `go mod verify` runs in CI and in the Dockerfile.
-- govulncheck and a Trivy image scan run in CI. Dependabot proposes updates for Go modules, GitHub Actions and the base image.
+- Dependencies are pinned with checksums in `Cargo.lock`; every build uses `--locked`. The main ones are tokio, rustls with aws-lc-rs, kube and hyper.
+- `cargo audit` and a Trivy image scan run in CI. Dependabot proposes updates for crates, GitHub Actions and the base image.
 - Release images are multi-architecture and carry an SBOM and build provenance attestation; verify with `gh attestation verify`.
 - Pin the image by version or digest in production.
 

@@ -8,14 +8,16 @@ nav_order: 2
 
 ## Container
 
+<!-- x-release-please-start-version -->
 ```bash
 docker run -d --name xdatabase-proxy --restart unless-stopped \
   -p 5432:5432 -p 8080:8080 \
-  -e STATIC_BACKENDS="db1=10.0.0.5:5432,db1.pool=10.0.0.5:6432" \
+  -e STATIC_BACKENDS="db1=db.internal:5432,db1.pool=db.internal:6432" \
   -e TLS_CERT_FILE=/tls/tls.crt -e TLS_KEY_FILE=/tls/tls.key -e TLS_AUTO_GENERATE=false \
   -v /etc/xdatabase/tls:/tls:ro \
   ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0
 ```
+<!-- x-release-please-end -->
 
 Notes:
 
@@ -26,6 +28,7 @@ Notes:
 
 ## Compose
 
+<!-- x-release-please-start-version -->
 ```yaml
 services:
   proxy:
@@ -42,11 +45,13 @@ services:
       DATABASE_URL: postgres://postgres:secret@postgres:5432/postgres
       AUTH_TYPE: scram-sha-256
 ```
+<!-- x-release-please-end -->
 
 Connect with user `postgres.app` (direct) or `postgres.app.pool` (pooled).
 
 Several protocols on one host:
 
+<!-- x-release-please-start-version -->
 ```yaml
 services:
   proxy-pg:
@@ -58,16 +63,19 @@ services:
     ports: ["6379:6379"]
     environment: { DATABASE_TYPE: redis, PROXY_START_PORT: "6379", HEALTH_SERVER_PORT: "8081", STATIC_BACKENDS: "cache=redis:6379" }
 ```
+<!-- x-release-please-end -->
 
 ## VM or bare metal
 
 Build the binary (or copy it out of the image):
 
+<!-- x-release-please-start-version -->
 ```bash
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=v2.2.0" -o xdatabase-proxy ./cmd/proxy
+cargo build --release    # target/release/xdatabase-proxy
 # or
 docker create --name x ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0 && docker cp x:/xdatabase-proxy . && docker rm x
 ```
+<!-- x-release-please-end -->
 
 systemd unit:
 

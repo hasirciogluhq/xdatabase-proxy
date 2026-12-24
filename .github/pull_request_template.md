@@ -22,7 +22,7 @@ Please describe the tests that you ran to verify your changes. Provide instructi
 - [ ] My code follows the style guidelines of this project
 - [ ] I have performed a self-review of my code
 - [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I updated docs/, CHANGELOG.md (Unreleased) and AGENTS.md where the change affects them
+- [ ] I updated docs/ and AGENTS.md where the change affects them, and used Conventional Commit messages (release-please writes CHANGELOG.md from them)
 - [ ] My changes generate no new warnings
 - [ ] I have added tests that prove my fix is effective or that my feature works
 - [ ] New and existing unit tests pass locally with my changes

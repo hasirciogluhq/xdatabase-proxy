@@ -322,6 +322,7 @@ class Suite:
         # Everybody logs in and stays until all are there, so that every server thread has clients.
         sessions, errors = 240, []
         ready = threading.Barrier(sessions + 1, timeout=60)
+        counted = threading.Event()
 
         def session(i):
             try:
@@ -332,6 +333,7 @@ class Suite:
                     c.send(encode("AUTH", f"{user}.{name}", password[name]) + encode("ACL", "WHOAMI") + encode("GET", "priv:secret"))
                     first = [c.reply() for _ in range(3)]
                     ready.wait()
+                    counted.wait(60)
                     for n in range(50):
                         c.send(encode("ECHO", f"{i}-{n}") + encode("GET", "pub:marker") + encode("GET", "priv:secret"))
                     replies = [c.reply() for _ in range(150)]
@@ -355,9 +357,12 @@ class Suite:
                 ready.wait()
             except threading.BrokenBarrierError:
                 return  # a session failed and is reported
-            for name in "ab":
-                info = self.admin[name].call("INFO", "clients").decode()
-                busy[name] = [line for line in info.split() if line.startswith("thread_") and not line.endswith(":0")]
+            try:
+                for name in "ab":
+                    info = self.admin[name].call("INFO", "clients").decode()
+                    busy[name] = [line for line in info.split() if line.startswith("thread_") and not line.endswith(":0")]
+            finally:
+                counted.set()
 
         watcher = threading.Thread(target=watch)
         watcher.start()

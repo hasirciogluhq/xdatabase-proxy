@@ -2,7 +2,7 @@
 
 ![xdatabase-proxy banner](static/images/banner-en.jpeg)
 
-A small database connection router written in Rust, for PostgreSQL (and compatibles), Redis, ClickHouse, SQL Server, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
+A small database connection router written in Rust, for PostgreSQL (and compatibles), Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
 
 ```
 postgresql://user.<deployment>[.pool]@proxy:5432/db
@@ -23,6 +23,9 @@ Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in
 | PostgreSQL | `postgresql` | Login `user.deployment[.pool]`, TLS terminated by the proxy | ✅ Supported |
 | PostgreSQL-compatible: CockroachDB, YugabyteDB, TimescaleDB, Citus, Greenplum, QuestDB, CrateDB (Aurora/AlloyDB PostgreSQL need nothing special) | `postgresql` or the product name (`cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb`) | Same as PostgreSQL | ✅ Same code path. Wire handling is covered by tests; not yet run against the real products |
 | Redis | `redis` | Login `user.deployment[.pool]` in `AUTH`/`HELLO … AUTH`, and/or TLS SNI passthrough | ✅ Supported, e2e-tested with real Redis |
+| Valkey | `valkey` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real Valkey 8 |
+| KeyDB | `keydb` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real KeyDB 6.3 |
+| Dragonfly | `dragonfly` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real Dragonfly 2.2 |
 | ClickHouse (native protocol) | `clickhouse` | Login in the Hello packet, and/or TLS SNI passthrough | ✅ Supported, e2e-tested with real ClickHouse |
 | SQL Server | `sqlserver` or `mssql` | Login `user.deployment[.pool]`, TLS on both sides of the proxy; "strict" connections by TLS SNI passthrough | ✅ Supported for SQL Server logins, e2e-tested with real SQL Server 2022 |
 | MongoDB, any TLS-first protocol | `mongodb`, `tls` | TLS SNI `deployment[.pool].your-domain`, passed through to the backend | ✅ Supported, e2e-tested with real MongoDB 8 (passthrough and terminate) |
@@ -105,7 +108,7 @@ If several Services share a route, the one with the lowest `namespace/name` wins
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_TYPE` | `postgresql` | `postgresql` (or a compatible product name), `redis`, `clickhouse`, `sqlserver`, `mongodb`, `tls` |
+| `DATABASE_TYPE` | `postgresql` | `postgresql` (or a compatible product name), `redis` (or `valkey`, `keydb`, `dragonfly`), `clickhouse`, `sqlserver`, `mongodb`, `tls` |
 | `SNI_TLS_MODE` | `passthrough` | `passthrough` or `terminate` for SNI routes (not for `postgresql` and `sqlserver`); `terminate` needs `TLS_ENABLED=true` |
 | `PROXY_START_PORT` | `5432` | Listener port |
 | `HEALTH_SERVER_PORT` | `8080` | `/health` (liveness), `/ready` (readiness) |
@@ -152,7 +155,7 @@ scripts/e2e.sh              # real databases in Docker
 scripts/local-deploy.sh     # build, load and deploy to a local cluster
 ```
 
-CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, ClickHouse, SQL Server and MongoDB.
+CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server and MongoDB.
 
 ## Releases
 

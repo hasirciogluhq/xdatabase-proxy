@@ -4,7 +4,7 @@ Guide for AI coding agents working on this repository. Read this first. It is sh
 
 PROJECT
 
-XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis, ClickHouse and SQL Server. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
+XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis (also Valkey, KeyDB and Dragonfly), ClickHouse and SQL Server. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
 
 One crate, xdatabase-proxy: a library with a thin binary. The Rust version is the one in rust-toolchain.toml.
 
@@ -25,7 +25,7 @@ src/certstore.rs stores certificates in a file, a Kubernetes Secret or memory.
 src/health.rs serves health and ready. src/logging.rs writes the JSON logs.
 tests holds integration tests: handlers over real sockets (postgres.rs, sqlserver.rs, gateway.rs) and the real binary (binary.rs).
 kubernetes holds Kustomize bases: base, production/nodeport, production/daemonset-hostport, development, test.
-scripts holds dev-run.sh, local-deploy.sh and e2e.sh (real databases in Docker, queried with their own CLIs), and the attack scripts it starts (e2e_*_security.py, Python standard library only).
+scripts holds dev-run.sh, local-deploy.sh and e2e.sh (real databases in Docker, queried with their own CLIs). e2e.sh runs e2e_redis_security.py and e2e_sqlserver_security.py, which attack Redis-compatible servers and SQL Server through the proxy (Python standard library only).
 docs is the documentation site, built with Jekyll and just-the-docs.
 static/images holds banners and a screenshot.
 .github/workflows holds ci.yaml, release-please.yaml, publish.yaml and pages.yaml.
@@ -61,7 +61,7 @@ Format check: cargo fmt --check
 Static checks: cargo clippy --all-targets -- -D warnings
 Model checking of the parsers: cargo kani (install: cargo install --locked kani-verifier, then cargo kani setup)
 Run locally: scripts/dev-run.sh
-End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, clickhouse, mongodb and the opt-in set sqlserver, which accepts Microsoft's licence for the Developer edition; see docs/development.md for image variables)
+End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, valkey, keydb, dragonfly, clickhouse, mongodb and the opt-in set sqlserver, which accepts Microsoft's licence for the Developer edition; see docs/development.md for image variables)
 Render a manifest variant: kubectl kustomize kubernetes/production/nodeport
 Vulnerability scan: cargo audit
 
@@ -77,7 +77,7 @@ Match the style of the surrounding code and keep comments short and useful.
 
 BEHAVIOUR TO PRESERVE
 
-Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis, clickhouse and sqlserver both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SQL Server reads the username first and falls back to the TLS server name like PostgreSQL; it needs TLS_ENABLED=true, demands full encryption from clients and backends, and never sends a login without it. BACKEND_TLS_CA_FILE turns on the check of its backend certificates. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql.
+Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis, clickhouse and sqlserver both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SQL Server reads the username first and falls back to the TLS server name like PostgreSQL; it needs TLS_ENABLED=true, demands full encryption from clients and backends, and never sends a login without it. BACKEND_TLS_CA_FILE turns on the check of its backend certificates. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql, valkey, keydb and dragonfly map to redis. The Service label is the mapped name.
 
 Last dot separated part of the user is the deployment, unless it is the word pool, then the part before it is. The proxy sends the plain user to the backend.
 If database is empty or equals the full login, the backend gets postgres.

@@ -6,9 +6,11 @@ nav_order: 2
 
 # Redis
 
-`DATABASE_TYPE=redis`. Usually with `PROXY_START_PORT=6379`.
+`DATABASE_TYPE=redis`, `valkey` for [Valkey](https://valkey.io), `keydb` for [KeyDB](https://docs.keydb.dev) or `dragonfly` for [Dragonfly](https://www.dragonflydb.io). Usually with `PROXY_START_PORT=6379`.
 
-Works with Redis 6 or newer (ACL users) and should work with protocol-compatible servers such as Valkey, KeyDB and Dragonfly (not tested). Default routing: username and sni.
+Works with Redis 6 or newer (ACL users), Valkey, KeyDB and Dragonfly. All four are tested end to end with real servers. Default routing: username and sni.
+
+`valkey`, `keydb` and `dragonfly` are other names for `redis`: the behaviour is the same, and Services keep the label `xdatabase-proxy-database-type: redis`. Everything below holds for all of them. With Valkey and KeyDB you can use `valkey-cli` or `keydb-cli` in place of `redis-cli`.
 
 ## Connecting by username
 
@@ -62,6 +64,13 @@ If the server name has no route, or the Service forbids sni, the proxy falls bac
 ## TLS for username routing
 
 Username routing always terminates TLS at the proxy, because the user is inside the encrypted stream. The proxy uses its certificate (auto self-signed by default, so clients need `--insecure` or your own certificate). Plaintext connections are routed by username too. With `TLS_ENABLED=false`, TLS clients can only use SNI passthrough routes.
+
+## Dragonfly
+
+Dragonfly also answers HTTP on its Redis port. The web console asks for the password, but `/metrics` does not.
+
+- Username routing never lets HTTP through: the first message must be a Redis login.
+- SNI routing does: whoever knows the host name can read `/metrics` without a login, as on a direct connection. Start Dragonfly with `--primary_port_http_enabled=false`, or allow only `username` with the [routing label](../routing-strategies.md) if you do not want that. Static backends always allow both strategies.
 
 ## Errors
 

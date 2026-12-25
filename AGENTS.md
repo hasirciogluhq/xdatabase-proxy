@@ -4,7 +4,7 @@ Guide for AI coding agents working on this repository. Read this first. It is sh
 
 PROJECT
 
-XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis (and Valkey, KeyDB), ClickHouse and Neo4j. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
+XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, Redis (also Valkey, KeyDB and Dragonfly), ClickHouse and Neo4j. MongoDB and other TLS-first protocols use SNI routing only. MySQL is not supported. PostgreSQL-compatible products use the PostgreSQL handler.
 
 One crate, xdatabase-proxy: a library with a thin binary. The Rust version is the one in rust-toolchain.toml.
 
@@ -61,7 +61,7 @@ Format check: cargo fmt --check
 Static checks: cargo clippy --all-targets -- -D warnings
 Model checking of the parsers: cargo kani (install: cargo install --locked kani-verifier, then cargo kani setup)
 Run locally: scripts/dev-run.sh
-End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, valkey, keydb, clickhouse, mongodb, neo4j; see docs/development.md for image variables)
+End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, redis, valkey, keydb, dragonfly, clickhouse, mongodb, neo4j; see docs/development.md for image variables)
 Render a manifest variant: kubectl kustomize kubernetes/production/nodeport
 Vulnerability scan: cargo audit
 
@@ -77,7 +77,7 @@ Match the style of the surrounding code and keep comments short and useful.
 
 BEHAVIOUR TO PRESERVE
 
-Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis, clickhouse and neo4j both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. Neo4j: the proxy picks the Bolt version before it knows the backend and refuses a backend that does not agree on the same one; it never continues on another. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql, valkey and keydb map to redis. The Service label is the mapped name.
+Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql username, redis, clickhouse and neo4j both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. Neo4j: the proxy picks the Bolt version before it knows the backend and refuses a backend that does not agree on the same one; it never continues on another. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql, valkey, keydb and dragonfly map to redis. The Service label is the mapped name.
 
 Last dot separated part of the user is the deployment, unless it is the word pool, then the part before it is. The proxy sends the plain user to the backend.
 If database is empty or equals the full login, the backend gets postgres.

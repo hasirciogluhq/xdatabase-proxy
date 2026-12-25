@@ -28,7 +28,7 @@ impl DatabaseType {
                 Self::Postgresql
             }
             // Same here, with the label redis.
-            "redis" | "valkey" | "keydb" => Self::Redis,
+            "redis" | "valkey" | "keydb" | "dragonfly" => Self::Redis,
             "clickhouse" => Self::Clickhouse,
             "neo4j" => Self::Neo4j,
             "mongodb" => Self::Mongodb,
@@ -290,6 +290,7 @@ mod tests {
             ("redis", Redis, true),
             ("Valkey", Redis, true),
             ("KeyDB", Redis, true),
+            ("Dragonfly", Redis, true),
             ("clickhouse", Clickhouse, true),
             ("Neo4j", Neo4j, true),
             ("tls", Tls, false),

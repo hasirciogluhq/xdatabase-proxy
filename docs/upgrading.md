@@ -7,6 +7,11 @@ nav_order: 14
 
 Releases follow semantic versioning. Image tags have no `v`: git tag `v2.2.0` is image `ghcr.io/hasirciogluhq/xdatabase-proxy:2.2.0`. The full history is in the [changelog](https://github.com/hasirciogluhq/xdatabase-proxy/blob/main/CHANGELOG.md).
 
+## 2.5.x to 2.6.0
+
+- In a Kubernetes pod the proxy still accepts clients for 5 seconds after SIGTERM, so a rolling update loses no connection. A pod therefore takes at least 5 seconds to stop. The 25 seconds for running sessions now include this delay, so the termination grace period can stay as it is. `SHUTDOWN_DELAY_SECONDS=0` restores the old behaviour.
+- New: `DUPLICATE_ROUTES=reject` refuses a deployment id that several Services claim. The default stays `first`. Before you turn it on, look for the `several services match one route` warning in the logs.
+
 ## 2.2.x to 2.3.0
 
 The proxy is rewritten in Rust. Variables, labels, ports, probes, routing, log messages, image name and manifests stay the same, so replacing the image is the whole upgrade. What differs:

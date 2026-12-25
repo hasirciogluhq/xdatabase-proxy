@@ -54,7 +54,7 @@ One replica, ClusterIP Service, debug logs, memory TLS and the image `ghcr.io/ha
 - Probes: `/health` (liveness, every 20 s) and `/ready` (readiness, every 5 s) on the container port named `health` (8080).
 - Environment: `NAMESPACE` from the downward API, `DISCOVERY_MODE=kubernetes`, `TLS_ENABLED=true`, `TLS_MODE=kubernetes`, `TLS_SECRET_NAME=xdatabase-proxy-tls`. Production variants do not set `DATABASE_TYPE`, so they run PostgreSQL.
 - Resources: requests 100m CPU and 64Mi memory, limit 512Mi memory.
-- `terminationGracePeriodSeconds: 40`, longer than the 25 second drain.
+- `terminationGracePeriodSeconds: 40`, longer than the 25 seconds that sessions get after SIGTERM. During the first 5 of them the pod still accepts clients.
 
 ## Customising
 

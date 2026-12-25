@@ -45,12 +45,15 @@ Nothing else. Reduce it further:
 
 ## Who can route traffic
 
-A label routes traffic. Anyone who can create or label a Service with `xdatabase-proxy-enabled: "true"` and a deployment id can attract connections for that deployment, including credentials sent in the first message. In shared clusters:
+A label routes traffic. Anyone who can create or label a Service with `xdatabase-proxy-enabled: "true"` and a deployment id can attract connections for that deployment, including credentials sent in the first message. By default a Service in a namespace that sorts first even takes over the deployment id of an existing one. In shared clusters:
 
+- set `DUPLICATE_ROUTES=reject`: a route that several Services claim is refused, so a second Service gets no connection,
 - restrict `services` create and patch rights,
 - use `WATCH_NAMESPACE` so only one trusted namespace is watched,
 - or enforce label ownership with an admission policy (Kyverno, Gatekeeper, ValidatingAdmissionPolicy),
-- and watch for the `several services match one route` warning, which also reveals a conflicting Service.
+- and watch for the `several services match one route` warning, (with `reject`: `resolve failed` with `several services match deployment`), which also reveals a conflicting Service.
+
+`DUPLICATE_ROUTES=reject` has two limits. A second Service stops new connections to that deployment until it is removed, so it can still cause an outage. And it only protects an id while its Service exists: an id that nobody uses, or whose Service was deleted, goes to whoever claims it. Only restricted rights or an admission policy prevent both.
 
 ## Pod hardening
 

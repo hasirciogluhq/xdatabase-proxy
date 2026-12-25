@@ -15,10 +15,11 @@ nav_order: 17
 | stream | `Peek` (a stream whose first bytes can be parsed before they are consumed), `dial`, bidirectional `pipe` |
 | route | Route key (deployment, pooled), strategies (username, sni), `parse_login`, `parse_host`, the `Resolver` trait |
 | postgres | PostgreSQL handler: direct TLS, SSLRequest and GSSENCRequest negotiation, StartupMessage rewrite, error responses |
+| mysql | MySQL and MariaDB handler: greets the client, TLS on both sides, repeats the login at the backend and carries the authentication messages |
 | gateway | Handler for Redis, ClickHouse, MongoDB and tls: ClientHello peek, SNI passthrough or termination, otherwise TLS termination and username routing |
-| protocol | Parsers and encoders of the first message: PostgreSQL startup, Redis (AUTH, HELLO AUTH, `-ERR` replies), ClickHouse (native Hello), TLS record and server name |
+| protocol | Parsers and encoders of the first message: PostgreSQL startup, MySQL (greeting, login, authentication messages), Redis (AUTH, HELLO AUTH, `-ERR` replies), ClickHouse (native Hello), TLS record and server name |
 | discovery | Static table and Kubernetes watcher with route index, routing label filter and ambiguity warning |
-| tls | Self-signed certificate generation and inspection, TLS acceptors with a replaceable certificate |
+| tls | Self-signed certificate generation and inspection, TLS acceptors with a replaceable certificate, `Connector` for TLS to backends |
 | certstore | Certificate stores (file, Kubernetes Secret, memory) and `ensure`: load, generate or renew |
 | health, logging | `/health` and `/ready`; JSON log lines |
 
@@ -30,6 +31,7 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
                     ┌────────────── main.rs ──────────────┐
  client ─TCP─▶ server::Server ─▶ Handler (one per DATABASE_TYPE)
                                     ├─ postgres::Handler
+                                    ├─ mysql::Handler
                                     └─ gateway::Handler ─ Login: Redis | ClickHouse | none
                                           │
                                    route::Resolver
@@ -44,6 +46,7 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
 | DATABASE_TYPE | Handler | Login parser | Default strategies |
 | --- | --- | --- | --- |
 | postgresql | postgres::Handler | (StartupMessage) | username |
+| mysql, mariadb, tidb | mysql::Handler | protocol::mysql | username |
 | redis | gateway::Handler | protocol::redis | username, sni |
 | clickhouse | gateway::Handler | protocol::clickhouse | username, sni |
 | mongodb, tls | gateway::Handler | none | sni |
@@ -59,6 +62,15 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
 7. The deadline is cleared and `pipe` copies bytes both ways until either side closes.
 
 Errors before step 7 reach the client as an ErrorResponse with severity FATAL and SQLSTATE 08001 where possible.
+
+## Life of a MySQL connection
+
+1. The handler sends a greeting with 20 fresh random bytes and the flags that every supported server has. One 10 second deadline covers the whole login.
+2. SSLRequest starts TLS with the proxy certificate. Bytes that came with the request become part of the handshake, so nothing sent in clear is read as if it came through TLS.
+3. The login message gives the user; its proof is dropped. `route::parse_login`, or `route::parse_host` for a login without a deployment, gives the key. Resolve and dial.
+4. The handler reads the greeting of the backend and starts TLS there if the client uses it. It sends the login with the plain user, an empty proof and a plugin name that no server knows. The server then always asks for another plugin (AuthSwitchRequest) with its own random bytes. A client accepts this request only once, which is why the proxy lets the server send it.
+5. `authenticate` carries packets between both sides, each with its own sequence number. `protocol::mysql` decides which may pass: a request for a full password only if both sides use TLS, answers only with the right size.
+6. OK starts `pipe`; an error goes to the client and ends the connection. If the client gives up earlier, the handler answers the server with a wrong password, because MariaDB counts plain disconnects against the proxy's address.
 
 ## Life of a gateway connection
 

@@ -9,7 +9,7 @@ nav_order: 18
 
 ```
 src/main.rs                  wiring, signals, Kubernetes client, certificate refresh
-src/                         config, server, stream, postgres, gateway, protocol, route, discovery, tls, certstore, health, logging
+src/                         config, server, stream, postgres, mysql, gateway, protocol, route, discovery, tls, certstore, health, logging
 tests/                       integration tests: handlers over real sockets, the real binary
 kubernetes/                  base, production/nodeport, production/daemonset-hostport, development, test
 scripts/                     dev-run.sh, local-deploy.sh, e2e.sh
@@ -41,7 +41,7 @@ The Rust version is set in `rust-toolchain.toml`; rustup installs it on first us
 | --- | --- | --- |
 | Unit | `mod tests` in each module | Configuration rules, login and host parsing, protocol parsing, certificate generation and renewal, connection limit, drain and accept errors, Service index, routing labels, ambiguity warning, the watcher against a fake API server, log format, probes |
 | Property ([proptest](https://github.com/proptest-rs/proptest)) | next to the unit tests | Parsers never panic and survive a round trip, fragmentation of the input does not matter, reads are bounded, the Service index equals one built from scratch after any changes. Structured input uses `#[derive(Arbitrary)]` |
-| Integration | `tests/` | Both handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
+| Integration | `tests/` | All handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
 
 [Kani](https://github.com/model-checking/kani) proves for all inputs up to a bounded length that the parsers do not panic, overflow or read out of bounds. Proofs are the `#[kani::proof]` functions next to the parsers:
 
@@ -57,6 +57,9 @@ cargo kani
 | Set | Image (default) | Checks |
 | --- | --- | --- |
 | postgres | postgres:17-alpine | login routing and user rewrite over TLS and plaintext, pooled route, database default, TLS really negotiated, direct TLS, unknown and missing deployment errors, large result |
+| mysql | mysql:8.4 | the official `mysql` and `mariadb` clients, each with and without TLS, for mysql_native_password, caching_sha2_password (password cached or not) and sha256_password; TLS to the backend, verified and refused certificates, `REQUIRE SSL`, users without a password, pooled route, LOCAL INFILE, large result, errors, [security tests](#security-tests) |
+| mariadb | mariadb:11.4 | the same with native and ed25519 users |
+| tidb | pingcap/tidb:v8.5.0 | both clients, with and without TLS, on a server with and one without TLS; the full password is not sent to a server without TLS |
 | redis | redis:7-alpine | AUTH routing and rewrite, SET/GET, pooled route, TLS terminated by the proxy, HELLO 3 AUTH, unknown deployment error, pipelined commands, [security tests](#security-tests) |
 | valkey | valkey/valkey:8-alpine | the same as redis, with `DATABASE_TYPE=valkey` and `valkey-cli` |
 | keydb | eqalpha/keydb:alpine | the same as redis, with `DATABASE_TYPE=keydb` and `keydb-cli`. The security tests run with 4 server threads and also cover the commands that only KeyDB has |
@@ -69,11 +72,11 @@ E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_MYSQL_IMAGE`, `E2E_MARIADB_IMAGE`, `E2E_TIDB_IMAGE`, `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
 
 ### Security tests
 
-The redis, valkey and keydb sets also run `scripts/e2e_redis_security.py`. It starts two real servers with different passwords and data, and attacks them through the proxy over raw sockets. It needs only the Python standard library. The rule: the proxy never allows what the server itself would refuse, and never connects a client to a server other than the one named in the login.
+The redis, valkey and keydb sets also run `scripts/e2e_redis_security.py`, the mysql and mariadb sets `scripts/e2e_mysql_security.py`. Each uses two real servers with different passwords and data, and attacks them through the proxy over raw sockets. They need only the Python standard library. The rule: the proxy never allows what the server itself would refuse, and never connects a client to a server other than the one named in the login.
 
 | Group | Checks |
 | --- | --- |

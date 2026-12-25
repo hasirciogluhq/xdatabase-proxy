@@ -21,13 +21,13 @@ Version changes and upgrade checks are in [Upgrading](upgrading.md).
 | --- | --- | --- | --- |
 | PostgreSQL | postgresql | Login `user.deployment[.pool]`, optionally TLS server name | [PostgreSQL](databases/postgresql.md) |
 | CockroachDB, YugabyteDB, TimescaleDB, Citus, Greenplum, QuestDB, CrateDB | product name or postgresql | Same as PostgreSQL | [PostgreSQL](databases/postgresql.md#postgresql-compatible-databases) |
+| MySQL, MariaDB, TiDB | mysql, mariadb, tidb | Login `user.deployment[.pool]`, optionally TLS server name | [MySQL and MariaDB](databases/mysql.md) |
 | Redis | redis | `AUTH user.deployment[.pool] …` and/or TLS server name | [Redis](databases/redis.md) |
 | Valkey | valkey or redis | Same as Redis | [Redis](databases/redis.md) |
 | KeyDB | keydb or redis | Same as Redis | [Redis](databases/redis.md) |
 | ClickHouse (native protocol) | clickhouse | User in the Hello packet and/or TLS server name | [ClickHouse](databases/clickhouse.md) |
 | MongoDB | mongodb | TLS server name only | [MongoDB and TLS](databases/mongodb.md) |
 | Any TLS-first protocol | tls | TLS server name only | [MongoDB and TLS](databases/mongodb.md#generic-tls-protocols) |
-| MySQL, MariaDB | not supported yet | | |
 
 One proxy process serves one database type. Run one instance (or one Deployment) per type.
 
@@ -43,9 +43,9 @@ One proxy process serves one database type. Run one instance (or one Deployment)
 ## What it does not do
 
 - It does not parse queries, pool connections or balance load between replicas of one database. Put a pooler such as pgbouncer behind the pooled endpoint and a cluster manager such as Patroni or CloudNativePG behind the direct endpoint.
-- It does not authenticate users. Authentication happens on the backend; the proxy forwards the exchange untouched.
+- It does not authenticate users. Authentication happens on the backend; the proxy only forwards the exchange.
 - MongoDB and generic TLS protocols cannot be routed by username, only by TLS server name.
-- PostgreSQL query cancellation (CancelRequest) is not routed.
+- PostgreSQL query cancellation (CancelRequest) and Ctrl+C in MySQL clients are not routed.
 
 ## Where to go next
 

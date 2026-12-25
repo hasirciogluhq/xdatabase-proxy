@@ -48,15 +48,15 @@ Because names are lower cased, deployment ids used for SNI routing must be lower
 
 | Database | Order |
 | --- | --- |
-| PostgreSQL | Login first. The server name only when the login has no deployment |
+| PostgreSQL, MySQL, MariaDB, TiDB | Login first. The server name only when the login has no deployment |
 | Redis, ClickHouse | Server name first if the client uses TLS and a route allows sni. Otherwise the login |
 | MongoDB, tls | Server name only |
 
 Details and the label that controls this: [Routing strategies](routing-strategies.md).
 
-## Database name (PostgreSQL)
+## Database name
 
-If the client sends no database, or the database equals the full login, the proxy sends `postgres`. psql does the latter when no `dbname` is given. Any other database name is forwarded as is. Redis database numbers and ClickHouse databases are never changed.
+For PostgreSQL: if the client sends no database, or the database equals the full login, the proxy sends `postgres`. psql does the latter when no `dbname` is given. Any other database name is forwarded as is. MySQL databases, Redis database numbers and ClickHouse databases are never changed.
 
 ## Direct and pooled endpoints
 
@@ -64,12 +64,12 @@ One deployment can expose two backends: a direct one (migrations, long transacti
 
 ## Errors a client can see
 
-| Situation | PostgreSQL | Redis | ClickHouse, MongoDB, tls |
-| --- | --- | --- | --- |
-| No deployment in login | `no backend for this user; expected user.deployment[.pool]` (08001) | `-ERR no backend …` | closed |
-| Unknown deployment or route not allowed | same | same | closed |
-| Backend unreachable | `backend unavailable` (08001) | `-ERR backend unavailable` | closed |
-| Unroutable first message | closed | `-ERR unsupported first message: …` | closed |
-| Too slow (10 s), malformed, connection limit | closed | closed | closed |
+| Situation | PostgreSQL | MySQL, MariaDB, TiDB | Redis | ClickHouse, MongoDB, tls |
+| --- | --- | --- | --- | --- |
+| No deployment in login | `no backend for this user; expected user.deployment[.pool]` (08001) | same text, error 1043 (08S01) | `-ERR no backend …` | closed |
+| Unknown deployment or route not allowed | same | same | same | closed |
+| Backend unreachable | `backend unavailable` (08001) | same text, error 1043 | `-ERR backend unavailable` | closed |
+| Unroutable first message | closed | error 1043 with the reason | `-ERR unsupported first message: …` | closed |
+| Too slow (10 s), malformed, connection limit | closed | error 1043 with the reason; closed at the limit | closed | closed |
 
 Messages never contain backend addresses. Details are in the proxy log, see [Log messages](reference/log-messages.md).

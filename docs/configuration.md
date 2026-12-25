@@ -11,7 +11,7 @@ All settings are environment variables; there are no configuration files and no 
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| DATABASE_TYPE | postgresql | `postgresql`, `redis`, `clickhouse`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). `valkey` and `keydb` are accepted and treated as `redis` (Services keep the label `redis`). Case insensitive. See [Databases](databases/index.md) |
+| DATABASE_TYPE | postgresql | `postgresql`, `mysql`, `mariadb`, `tidb`, `redis`, `clickhouse`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). `valkey` and `keydb` are accepted and treated as `redis` (Services keep the label `redis`). `mariadb` and `tidb` route like `mysql`, and their Services use the label `mysql`. Case insensitive. See [Databases](databases/index.md) |
 | SNI_TLS_MODE | passthrough | `passthrough` or `terminate`. How SNI routes handle TLS for redis, clickhouse, mongodb and tls. See [Routing strategies](routing-strategies.md#tls-terminate-or-pass-through) |
 
 ## Listener and limits
@@ -46,13 +46,15 @@ All settings are environment variables; there are no configuration files and no 
 | TLS_SECRET_NAME | empty | Secret of type `kubernetes.io/tls` in `NAMESPACE`, for kubernetes mode. Created if missing and auto generation is on |
 | TLS_AUTO_GENERATE | true | Create a self-signed certificate when none exists |
 | TLS_RENEWAL_THRESHOLD_DAYS | 30 | Re-issue the proxy's **own** self-signed certificate this many days before expiry. Certificates you provide are never replaced |
+| BACKEND_TLS_CA_FILE | empty | Only for mysql, mariadb and tidb. PEM file with the authority that signs the certificates of the backends. Set: backends of clients with TLS must have such a certificate for the dialled host name. Empty: TLS to the backend accepts any certificate. See [MySQL and MariaDB](databases/mysql.md#tls) |
 
 See [TLS](tls.md).
 
 ## Validation rules
 
 - `DATABASE_TYPE`, `SNI_TLS_MODE`, `DISCOVERY_MODE` and `TLS_MODE` must have a known value.
-- `SNI_TLS_MODE=terminate` needs `TLS_ENABLED=true` and is rejected for postgresql, which always terminates TLS.
+- `SNI_TLS_MODE=terminate` needs `TLS_ENABLED=true` and is rejected for postgresql, mysql, mariadb and tidb, which always terminate TLS.
+- `BACKEND_TLS_CA_FILE` is rejected for other types than mysql, mariadb and tidb, because their backend connections are not encrypted by the proxy.
 - With TLS enabled, file mode needs both `TLS_CERT_FILE` and `TLS_KEY_FILE`, and kubernetes mode needs `TLS_SECRET_NAME`.
 - A malformed `STATIC_BACKENDS` entry stops startup.
 - Kubernetes API access is needed when discovery is kubernetes or TLS is enabled in kubernetes mode. Outside a pod set `KUBECONFIG`, otherwise startup fails with `kubernetes client: … (outside a pod set KUBECONFIG)`.

@@ -12,6 +12,7 @@ A connection reaches a backend either by **username** (the login carries the dep
 | DATABASE_TYPE | username | sni | Default for Services without the label |
 | --- | --- | --- | --- |
 | postgresql (and compatible names) | yes | yes, only when the login has no deployment | username |
+| mysql, mariadb, tidb | yes | yes, only when the login has no deployment | username |
 | redis | yes, first command AUTH or HELLO … AUTH | yes | username and sni |
 | clickhouse | yes, native Hello packet | yes | username and sni |
 | mongodb | no | yes | sni |
@@ -54,11 +55,12 @@ Typical uses:
 | passthrough (default) | Encrypted bytes are forwarded untouched | must speak TLS | backend's certificate | not needed |
 | terminate | Proxy ends TLS and talks plain TCP | plain TCP | proxy's certificate | required (`TLS_ENABLED=true`) |
 
-Username routing always terminates TLS at the proxy, because the login is inside the encrypted stream. PostgreSQL always terminates; `SNI_TLS_MODE` is rejected for it.
+Username routing always terminates TLS at the proxy, because the login is inside the encrypted stream. PostgreSQL and MySQL always terminate; `SNI_TLS_MODE=terminate` is rejected for them.
 
 | Database | TLS terminated by proxy | TLS passthrough | Route by username | Route by SNI |
 | --- | --- | --- | --- | --- |
 | PostgreSQL | always | no | yes | when the label allows |
+| MySQL, MariaDB, TiDB | always | no | yes | when the label allows |
 | Redis | username routing, or SNI with terminate | default for SNI | yes | yes |
 | ClickHouse | username routing, or SNI with terminate | default for SNI | yes | yes |
 | MongoDB, tls | SNI with terminate | default | no | yes |
@@ -73,6 +75,10 @@ Username routing always terminates TLS at the proxy, because the login is inside
 ## How a connection is decided (PostgreSQL)
 
 PostgreSQL always reads the StartupMessage, after an SSLRequest upgrade or direct TLS. The login decides. Only if the login has no deployment and the client sent a server name is the server name used, with strategy sni.
+
+## How a connection is decided (MySQL, MariaDB, TiDB)
+
+The same rule as for PostgreSQL. TLS starts only after the greeting of the proxy, so a server name is known only for clients that ask for TLS.
 
 ## Examples
 

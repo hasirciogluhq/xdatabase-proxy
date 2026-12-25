@@ -15,7 +15,7 @@ Value of the `msg` field, grouped by area. DEBUG messages appear only with `DEBU
 | INFO | starting xdatabase-proxy | Fields `version`, `discovery`, `tls` |
 | INFO | listening | Listener open, `/ready` is 200. Field `port` |
 | INFO | stopped | Shutdown finished |
-| WARN | TLS is disabled, client connections will not be encrypted | `TLS_ENABLED=false` for postgresql, redis or clickhouse |
+| WARN | TLS is disabled, client connections will not be encrypted | `TLS_ENABLED=false` for a type that routes by username |
 | ERROR | health server | The health port could not be served (for example already in use) |
 | ERROR | fatal | Startup failed; the process exits 1. Field `error` |
 
@@ -29,6 +29,9 @@ Configuration errors are printed as `configuration error: …` on standard error
 | DEBUG | session started (tls terminated) | Same, for an SNI route with `SNI_TLS_MODE=terminate` |
 | WARN | resolve failed | No route, route not allowed, or bad destination port. Field `error` |
 | ERROR | dial failed | Backend unreachable within `DIAL_TIMEOUT_SECONDS`. Fields `backend`, `error` |
+| DEBUG | login accepted / login denied by the server | MySQL or MariaDB finished the login. Fields `backend`, `tls` (is the backend connection encrypted) for accepted ones |
+| DEBUG | login refused | The proxy ended a MySQL or MariaDB login. Field `reason` is the message the client got |
+| ERROR | backend login failed | A MySQL or MariaDB backend answered with something unexpected, too late, or without an acceptable certificate. Fields `backend`, `error` |
 | DEBUG | startup failed | PostgreSQL startup malformed, too slow, CancelRequest, direct TLS without TLS, too many negotiation packets |
 | DEBUG | login read failed | Redis or ClickHouse first message not routable |
 | DEBUG | tls handshake failed | Client TLS handshake with the proxy failed (often an untrusted certificate) |

@@ -6,7 +6,7 @@
 # database's own CLI. The host needs Docker, Python 3, openssl, Rust and cargo-zigbuild
 # (with zig), which links a static linux binary from any system.
 #
-#   scripts/e2e.sh                        # postgres, mysql, mariadb, tidb, redis, valkey, keydb, clickhouse, mongodb
+#   scripts/e2e.sh                        # postgres, mysql, mariadb, tidb, redis, valkey, keydb, dragonfly, clickhouse, mongodb
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
 #
 # E2E_BINARY=path uses an existing static linux binary instead of building one.
@@ -20,6 +20,7 @@
 #   E2E_REDIS_IMAGE  Redis server and redis-cli (default redis:7-alpine)
 #   E2E_VALKEY_IMAGE Valkey server and valkey-cli (default valkey/valkey:8-alpine)
 #   E2E_KEYDB_IMAGE  KeyDB server and keydb-cli (default eqalpha/keydb:alpine)
+#   E2E_DRAGONFLY_IMAGE  Dragonfly server (default docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1); the CLI is redis-cli from E2E_REDIS_IMAGE
 #   E2E_CH_IMAGE     ClickHouse server and clickhouse-client (default clickhouse/clickhouse-server:latest-alpine)
 #   E2E_MONGO_IMAGE  MongoDB server and mongosh (default mongo:8)
 set -uo pipefail
@@ -33,9 +34,10 @@ TIDB_IMAGE=${E2E_TIDB_IMAGE:-pingcap/tidb:v8.5.0}
 REDIS_IMAGE=${E2E_REDIS_IMAGE:-redis:7-alpine}
 VALKEY_IMAGE=${E2E_VALKEY_IMAGE:-valkey/valkey:8-alpine}
 KEYDB_IMAGE=${E2E_KEYDB_IMAGE:-eqalpha/keydb:alpine}
+DRAGONFLY_IMAGE=${E2E_DRAGONFLY_IMAGE:-docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1}
 CH_IMAGE=${E2E_CH_IMAGE:-clickhouse/clickhouse-server:latest-alpine}
 MONGO_IMAGE=${E2E_MONGO_IMAGE:-mongo:8}
-ONLY=${E2E_ONLY:-"postgres mysql mariadb tidb redis valkey keydb clickhouse mongodb"}
+ONLY=${E2E_ONLY:-"postgres mysql mariadb tidb redis valkey keydb dragonfly clickhouse mongodb"}
 ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports, files)
 
 NET="xdp-e2e-$$"
@@ -292,15 +294,17 @@ test_tidb() {
   check_fails "unknown deployment is rejected" "no backend for this user" whoami mysql tls nat-pw -h proxy-tidb -u nat.nope
 }
 
-# redis_like PREFIX IMAGE DATABASE_TYPE : login routing with the server's own CLI
+# redis_like PREFIX IMAGE DATABASE_TYPE [CLI_IMAGE CLI SERVER...] : login routing with a real CLI.
+# Without the optional arguments the image has PREFIX-cli and PREFIX-server.
 redis_like() {
-  local name=$1 image=$2 type=$3 cli=$1-cli server=$1-server
+  local name=$1 image=$2 type=$3 client=${4:-$2} cli=${5:-$1-cli} server=("${@:6}")
+  [ "${#server[@]}" -gt 0 ] || server=("$name-server")
   local proxy=proxy-$name
   echo "== $name ($image)"
-  run_bg "$name" "$image" "$image" "$server" --requirepass secret || return 1
-  wait_for "$name" docker exec "$name" "$cli" -a secret --no-auth-warning ping || return 1
+  run_bg "$name" "$image" "$image" "${server[@]}" --requirepass secret || return 1
+  wait_for "$name" "$name" client "$client" "$cli" -h "$name" -a secret --no-auth-warning ping || return 1
   start_proxy "$proxy" DATABASE_TYPE="$type" STATIC_BACKENDS="cache1=$name:6379,cache1.pool=$name:6379" PROXY_START_PORT=6379 || return 1
-  local cmd=(client "$image" "$cli" -h "$proxy" --no-auth-warning --pass secret)
+  local cmd=(client "$client" "$cli" -h "$proxy" --no-auth-warning --pass secret)
   local rc=("${cmd[@]}" --user default.cache1)
   check "AUTH user.deployment is routed and rewritten" "default" "${rc[@]}" acl whoami
   check "SET through proxy" "OK" "${rc[@]}" set e2e-key e2e-value
@@ -309,19 +313,20 @@ redis_like() {
   check "TLS to the proxy (proxy terminates)" "default" "${rc[@]}" --tls --insecure acl whoami
   check "HELLO 3 AUTH (RESP3 clients)" "default" "${rc[@]}" -3 acl whoami
   check_fails "unknown deployment is rejected" "no backend for this user" "${cmd[@]}" --user default.nope ping
-  check "pipelined commands after AUTH" "2" client "$image" sh -c "printf 'incr e2e-n\nincr e2e-n\n' | $cli -h $proxy --no-auth-warning --user default.cache1 --pass secret | tail -1"
+  check "pipelined commands after AUTH" "2" client "$client" sh -c "printf 'incr e2e-n\nincr e2e-n\n' | $cli -h $proxy --no-auth-warning --user default.cache1 --pass secret | tail -1"
 }
 
-# redis_security PREFIX IMAGE DATABASE_TYPE [SERVER ARGS...] : attacks from scripts/e2e_redis_security.py.
+# redis_security PREFIX IMAGE DATABASE_TYPE [CLI_IMAGE CLI SERVER...] : attacks from scripts/e2e_redis_security.py.
 # Two servers with different passwords, so that a wrong route cannot go unnoticed.
 redis_security() {
-  local name=$1 image=$2 type=$3 args=("${@:4}")
+  local name=$1 image=$2 type=$3 client=${4:-$2} cli=${5:-$1-cli} server=("${@:6}")
+  [ "${#server[@]}" -gt 0 ] || server=("$name-server")
   local a=sec-$1-a b=sec-$1-b proxy=sec-$1-proxy small=sec-$1-small
   echo "== $name security ($image)"
-  run_bg "$a" "$image" -p 127.0.0.1::6379 "$image" "$name-server" --requirepass admin-pw-a-5f1c "${args[@]}" || return 1
-  run_bg "$b" "$image" -p 127.0.0.1::6379 "$image" "$name-server" --requirepass admin-pw-b-93de "${args[@]}" || return 1
-  wait_for "$a" docker exec "$a" "$name-cli" -a admin-pw-a-5f1c --no-auth-warning ping || return 1
-  wait_for "$b" docker exec "$b" "$name-cli" -a admin-pw-b-93de --no-auth-warning ping || return 1
+  run_bg "$a" "$image" -p 127.0.0.1::6379 "$image" "${server[@]}" --requirepass admin-pw-a-5f1c || return 1
+  run_bg "$b" "$image" -p 127.0.0.1::6379 "$image" "${server[@]}" --requirepass admin-pw-b-93de || return 1
+  wait_for "$a" "$a" client "$client" "$cli" -h "$a" -a admin-pw-a-5f1c --no-auth-warning ping || return 1
+  wait_for "$b" "$b" client "$client" "$cli" -h "$b" -a admin-pw-b-93de --no-auth-warning ping || return 1
   local env=(DATABASE_TYPE="$type" STATIC_BACKENDS="a=$a:6379,a.pool=$b:6379,b=$b:6379" PROXY_START_PORT=6379 SNI_TLS_MODE=terminate DEBUG=true)
   ALIASES=(-p 127.0.0.1::6379)
   start_proxy "$proxy" "${env[@]}" && start_proxy "$small" "${env[@]}" MAX_CONNECTIONS=3
@@ -343,7 +348,14 @@ test_valkey() {
 
 test_keydb() {
   # several server threads: KeyDB runs commands of different connections in parallel
-  redis_like keydb "$KEYDB_IMAGE" keydb && redis_security keydb "$KEYDB_IMAGE" keydb --server-threads 4
+  redis_like keydb "$KEYDB_IMAGE" keydb && redis_security keydb "$KEYDB_IMAGE" keydb "$KEYDB_IMAGE" keydb-cli keydb-server --server-threads 4
+}
+
+test_dragonfly() {
+  # two threads and a memory limit, because by default it takes every core and most of the memory
+  local args=(dragonfly "$DRAGONFLY_IMAGE" dragonfly "$REDIS_IMAGE" redis-cli
+    dragonfly --logtostderr --proactor_threads=2 --maxmemory=512mb --version_check=false)
+  redis_like "${args[@]}" && redis_security "${args[@]}"
 }
 
 test_mongodb() {
@@ -400,6 +412,7 @@ for t in $ONLY; do
     redis) test_redis || FAILED=1 ;;
     valkey) test_valkey || FAILED=1 ;;
     keydb) test_keydb || FAILED=1 ;;
+    dragonfly) test_dragonfly || FAILED=1 ;;
     clickhouse) test_clickhouse || FAILED=1 ;;
     mongodb|mongo) test_mongodb || FAILED=1 ;;
     *) echo "unknown test set: $t"; FAILED=1 ;;

@@ -25,6 +25,7 @@ Version changes and upgrade checks are in [Upgrading](upgrading.md).
 | Redis | redis | `AUTH user.deployment[.pool] …` and/or TLS server name | [Redis](databases/redis.md) |
 | Valkey | valkey or redis | Same as Redis | [Redis](databases/redis.md) |
 | KeyDB | keydb or redis | Same as Redis | [Redis](databases/redis.md) |
+| Dragonfly | dragonfly or redis | Same as Redis | [Redis](databases/redis.md#dragonfly) |
 | ClickHouse (native protocol) | clickhouse | User in the Hello packet and/or TLS server name | [ClickHouse](databases/clickhouse.md) |
 | MongoDB | mongodb | TLS server name only | [MongoDB and TLS](databases/mongodb.md) |
 | Any TLS-first protocol | tls | TLS server name only | [MongoDB and TLS](databases/mongodb.md#generic-tls-protocols) |

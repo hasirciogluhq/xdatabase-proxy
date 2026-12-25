@@ -11,7 +11,7 @@ Labels on Kubernetes Services read by the proxy. The proxy only lists Services w
 | Label | Values | Default | Effect |
 | --- | --- | --- | --- |
 | xdatabase-proxy-enabled | `"true"` | – | Required. Opts the Service in |
-| xdatabase-proxy-database-type | `postgresql`, `mysql`, `redis`, `clickhouse`, `mongodb`, `tls` | – | Required. Must equal the proxy's `DATABASE_TYPE` (PostgreSQL-compatible products use `postgresql`, MariaDB and TiDB use `mysql`, Valkey and KeyDB use `redis`) |
+| xdatabase-proxy-database-type | `postgresql`, `mysql`, `redis`, `clickhouse`, `mongodb`, `tls` | – | Required. Must equal the proxy's `DATABASE_TYPE` (PostgreSQL-compatible products use `postgresql`, MariaDB and TiDB use `mysql`, Valkey, KeyDB and Dragonfly use `redis`) |
 | xdatabase-proxy-deployment-id | any label value | – | Required. Route key. Lower case for SNI routing |
 | xdatabase-proxy-pooled | `"true"` | direct | `"true"` makes it the pooled endpoint; any other value is direct |
 | xdatabase-proxy-destination-port | port number or port name | first port | Which Service port to dial. No match is an error (since 2.2.0; 2.1.x falls back to the first port) |

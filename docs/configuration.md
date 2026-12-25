@@ -11,7 +11,7 @@ All settings are environment variables; there are no configuration files and no 
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| DATABASE_TYPE | postgresql | `postgresql`, `mysql`, `mariadb`, `tidb`, `redis`, `clickhouse`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). `valkey` and `keydb` are accepted and treated as `redis` (Services keep the label `redis`). `mariadb` and `tidb` route like `mysql`, and their Services use the label `mysql`. Case insensitive. See [Databases](databases/index.md) |
+| DATABASE_TYPE | postgresql | `postgresql`, `mysql`, `mariadb`, `tidb`, `redis`, `clickhouse`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). `valkey`, `keydb` and `dragonfly` are accepted and treated as `redis` (Services keep the label `redis`). `mariadb` and `tidb` route like `mysql`, and their Services use the label `mysql`. Case insensitive. See [Databases](databases/index.md) |
 | SNI_TLS_MODE | passthrough | `passthrough` or `terminate`. How SNI routes handle TLS for redis, clickhouse, mongodb and tls. See [Routing strategies](routing-strategies.md#tls-terminate-or-pass-through) |
 
 ## Listener and limits

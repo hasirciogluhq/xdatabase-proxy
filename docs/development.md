@@ -63,6 +63,7 @@ cargo kani
 | redis | redis:7-alpine | AUTH routing and rewrite, SET/GET, pooled route, TLS terminated by the proxy, HELLO 3 AUTH, unknown deployment error, pipelined commands, [security tests](#security-tests) |
 | valkey | valkey/valkey:8-alpine | the same as redis, with `DATABASE_TYPE=valkey` and `valkey-cli` |
 | keydb | eqalpha/keydb:alpine | the same as redis, with `DATABASE_TYPE=keydb` and `keydb-cli`. The security tests run with 4 server threads and also cover the commands that only KeyDB has |
+| dragonfly | docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1 | the same as redis, with `DATABASE_TYPE=dragonfly` and the `redis-cli` of the redis image |
 | clickhouse | clickhouse/clickhouse-server:latest-alpine | Hello routing and rewrite, query, pooled route, large result, unknown deployment |
 | mongodb | mongo:8 | SNI passthrough, pooled host, insert and read, unknown host refused, SNI terminate with a plain mongod |
 
@@ -72,15 +73,15 @@ E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_MYSQL_IMAGE`, `E2E_MARIADB_IMAGE`, `E2E_TIDB_IMAGE`, `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_MYSQL_IMAGE`, `E2E_MARIADB_IMAGE`, `E2E_TIDB_IMAGE`, `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_DRAGONFLY_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
 
 ### Security tests
 
-The redis, valkey and keydb sets also run `scripts/e2e_redis_security.py`, the mysql and mariadb sets `scripts/e2e_mysql_security.py`. Each uses two real servers with different passwords and data, and attacks them through the proxy over raw sockets. They need only the Python standard library. The rule: the proxy never allows what the server itself would refuse, and never connects a client to a server other than the one named in the login.
+The redis, valkey, keydb and dragonfly sets also run `scripts/e2e_redis_security.py`, the mysql and mariadb sets `scripts/e2e_mysql_security.py`. Each uses two real servers with different passwords and data, and attacks them through the proxy over raw sockets. They need only the Python standard library. The rule: the proxy never allows what the server itself would refuse, and never connects a client to a server other than the one named in the login.
 
 | Group | Checks |
 | --- | --- |
-| A | No access without a valid login: wrong, empty or other server's passwords, commands before the login or behind a failed one |
+| A | No access without a valid login: wrong, empty or other server's passwords, commands before the login or behind a failed one, HTTP and memcached requests |
 | B | No extra rights: every forbidden command gets the same answer as on a direct connection, a second login cannot switch the server, parallel sessions stay apart |
 | K | KeyDB only: its own commands (`KEYDB.CRON`, `EXPIREMEMBER`, …) are refused as on a direct connection, no job behind a failed login, many pipelining sessions on several server threads stay apart |
 | C | No wrong route: `.pool`, malformed and unknown deployments, server names, no backend name in the error |

@@ -4,7 +4,7 @@ Guide for AI coding agents working on this repository. Read this first. It is sh
 
 PROJECT
 
-XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, MySQL (and MariaDB, TiDB), Redis (and Valkey, KeyDB) and ClickHouse. MongoDB and other TLS-first protocols use SNI routing only. PostgreSQL-compatible products use the PostgreSQL handler.
+XDatabase Proxy is a database connection router written in Rust. A client logs in as user.deployment or user.deployment.pool, or connects to the host deployment[.pool].domain with TLS. The proxy reads that name, finds the backend address, terminates TLS or passes it through, rewrites the login to the plain user name and then copies bytes both ways. It does not parse SQL and does not authenticate users. Login based routing supports PostgreSQL, MySQL (and MariaDB, TiDB), Redis (also Valkey, KeyDB and Dragonfly) and ClickHouse. MongoDB and other TLS-first protocols use SNI routing only. PostgreSQL-compatible products use the PostgreSQL handler.
 
 One crate, xdatabase-proxy: a library with a thin binary. The Rust version is the one in rust-toolchain.toml.
 
@@ -61,7 +61,7 @@ Format check: cargo fmt --check
 Static checks: cargo clippy --all-targets -- -D warnings
 Model checking of the parsers: cargo kani (install: cargo install --locked kani-verifier, then cargo kani setup)
 Run locally: scripts/dev-run.sh
-End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, mysql, mariadb, tidb, redis, valkey, keydb, clickhouse, mongodb; see docs/development.md for image variables)
+End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, mysql, mariadb, tidb, redis, valkey, keydb, dragonfly, clickhouse, mongodb; see docs/development.md for image variables)
 Render a manifest variant: kubectl kustomize kubernetes/production/nodeport
 Vulnerability scan: cargo audit
 
@@ -77,7 +77,7 @@ Match the style of the surrounding code and keep comments short and useful.
 
 BEHAVIOUR TO PRESERVE
 
-Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql and mysql username, redis and clickhouse both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql, valkey and keydb map to redis, mariadb and tidb use the label mysql. The Service label is the mapped name.
+Routing strategies: username and sni. The Service label xdatabase-proxy-routing (username, sni or all) decides which may reach a Service; without it the defaults in src/config.rs apply (postgresql and mysql username, redis and clickhouse both, mongodb and tls sni). PostgreSQL always reads the username; the TLS server name is used only if the login has no deployment and the label enables sni. Gateway order for TLS: enabled SNI route first (passthrough), else terminate TLS and route by username. Redis needs AUTH or HELLO AUTH as first command. SNI_TLS_MODE passthrough (default) or terminate decides who ends TLS for SNI routes; username routing always terminates at the proxy. Direct TLS (first byte 0x16, ALPN postgresql) is supported. DATABASE_TYPE names of PostgreSQL-compatible products map to postgresql, valkey, keydb and dragonfly map to redis, mariadb and tidb use the label mysql. The Service label is the mapped name.
 
 MySQL: the server speaks first, so the proxy greets with its own random nonce, drops the client's first proof and lets the backend ask for a new one. The backend connection uses TLS exactly when the client does and the backend can. A full password may pass only if both sides use TLS. Bytes sent before the TLS handshake are never read as a login. The greeting offers only flags that all supported servers share; do not add one that changes the wire format. A login that the client gives up ends with a wrong password at the backend, not with a disconnect. The server name routes only a login without a deployment.
 

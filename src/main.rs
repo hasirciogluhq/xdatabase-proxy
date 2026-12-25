@@ -138,6 +138,7 @@ async fn prepare(config: &Config) -> Result<(Arc<dyn Resolver>, Option<Terminato
                 config.database_type.as_str(),
                 config.cluster_domain.clone(),
                 config.database_type.default_routing(),
+                config.reject_duplicates,
             )
             .await?
         }

@@ -142,6 +142,8 @@ pub struct Config {
     /// Limits service discovery; None means all namespaces (needs a ClusterRole).
     pub watch_namespace: Option<String>,
     pub cluster_domain: String,
+    /// Refuse a route that several Services claim instead of using the first one.
+    pub reject_duplicates: bool,
     /// Out-of-cluster access to the Kubernetes API (None = in-cluster).
     pub kubeconfig: Option<String>,
     pub kube_context: Option<String>,
@@ -233,6 +235,15 @@ impl Config {
             Some(mode) => bail!("unknown DISCOVERY_MODE {mode:?} (static, kubernetes)"),
         };
 
+        let reject_duplicates = match env.lower("DUPLICATE_ROUTES").as_deref() {
+            None | Some("first") => false,
+            Some("reject") if discovery == Discovery::Static => {
+                bail!("DUPLICATE_ROUTES=reject applies to Kubernetes discovery only")
+            }
+            Some("reject") => true,
+            Some(mode) => bail!("unknown DUPLICATE_ROUTES {mode:?} (first, reject)"),
+        };
+
         // Kubernetes sets this variable in every container.
         let in_pod = env.get("KUBERNETES_SERVICE_HOST").is_some();
         let shutdown_delay = env.uint("SHUTDOWN_DELAY_SECONDS", if in_pod { POD_SHUTDOWN_DELAY } else { 0 });
@@ -267,6 +278,7 @@ impl Config {
                 .unwrap_or_else(namespace_from_service_account),
             watch_namespace: env.get("WATCH_NAMESPACE"),
             cluster_domain: env.get("CLUSTER_DOMAIN").unwrap_or("cluster.local".into()),
+            reject_duplicates,
             kubeconfig: env.get("KUBECONFIG"),
             kube_context: env.get("KUBE_CONTEXT"),
             tls,
@@ -394,6 +406,16 @@ mod tests {
         assert_eq!(delay(&[pod, ("SHUTDOWN_DELAY_SECONDS", "0")]).unwrap(), 0);
         assert_eq!(delay(&[("SHUTDOWN_DELAY_SECONDS", "20")]).unwrap(), 20);
         assert!(delay(&[("SHUTDOWN_DELAY_SECONDS", "21")]).is_err());
+    }
+
+    #[test]
+    fn duplicate_routes() {
+        let reject = |mode| load(&[("DUPLICATE_ROUTES", mode)]).map(|c| c.reject_duplicates);
+        assert!(!reject("").unwrap() && !reject("first").unwrap() && reject("Reject").unwrap());
+        // A typo must not leave the protection off.
+        assert!(reject("true").is_err());
+        // The static table would promise a check that nobody makes.
+        assert!(load(&[("DUPLICATE_ROUTES", "reject"), ("STATIC_BACKENDS", "a=b:1")]).is_err());
     }
 
     #[test]

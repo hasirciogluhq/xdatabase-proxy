@@ -81,9 +81,9 @@ fn code_and_stderr(out: Output) -> (Option<i32>, String) {
 
 #[test]
 fn configuration_errors_stop_the_start() {
-    let (code, err) = code_and_stderr(command(&[("DATABASE_TYPE", "mysql")]).output().unwrap());
+    let (code, err) = code_and_stderr(command(&[("DATABASE_TYPE", "oracle")]).output().unwrap());
     assert_eq!(code, Some(1));
-    assert!(err.starts_with("configuration error: unsupported DATABASE_TYPE \"mysql\""), "{err}");
+    assert!(err.starts_with("configuration error: unsupported DATABASE_TYPE \"oracle\""), "{err}");
     let (code, _) = code_and_stderr(command(&[]).arg("--bogus").output().unwrap());
     assert_eq!(code, Some(2));
 }

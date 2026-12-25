@@ -3,10 +3,10 @@
 #
 # A throw-away Docker network holds: the database, the proxy (the freshly built
 # linux binary mounted into a tiny container) and a client container that runs the
-# database's own CLI. The host needs Docker, Python 3, Rust and cargo-zigbuild
+# database's own CLI. The host needs Docker, Python 3, openssl, Rust and cargo-zigbuild
 # (with zig), which links a static linux binary from any system.
 #
-#   scripts/e2e.sh                        # postgres, redis, valkey, keydb, dragonfly, clickhouse, mongodb, neo4j
+#   scripts/e2e.sh                        # postgres, mysql, mariadb, tidb, redis, valkey, keydb, dragonfly, clickhouse, mongodb, neo4j
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
 #   E2E_ONLY=sqlserver scripts/e2e.sh     # opt-in: starts the Developer edition of SQL Server, which
 #                                         # accepts Microsoft's licence for it (see docs/development.md)
@@ -16,6 +16,9 @@
 # Image overrides (useful offline or on a slow connection):
 #   E2E_PROXY_IMAGE  any image with a shell-less static exec capability (default busybox:1.37)
 #   E2E_PG_IMAGE     PostgreSQL server and psql, version 17 or newer for direct TLS (default postgres:17-alpine)
+#   E2E_MYSQL_IMAGE  MySQL server and mysql (default mysql:8.4)
+#   E2E_MARIADB_IMAGE MariaDB server and mariadb (default mariadb:11.4)
+#   E2E_TIDB_IMAGE   TiDB server (default pingcap/tidb:v8.5.0)
 #   E2E_REDIS_IMAGE  Redis server and redis-cli (default redis:7-alpine)
 #   E2E_VALKEY_IMAGE Valkey server and valkey-cli (default valkey/valkey:8-alpine)
 #   E2E_KEYDB_IMAGE  KeyDB server and keydb-cli (default eqalpha/keydb:alpine)
@@ -29,6 +32,9 @@ cd "$(dirname "$0")/.."
 
 PROXY_IMAGE=${E2E_PROXY_IMAGE:-busybox:1.37}
 PG_IMAGE=${E2E_PG_IMAGE:-postgres:17-alpine}
+MYSQL_IMAGE=${E2E_MYSQL_IMAGE:-mysql:8.4}
+MARIADB_IMAGE=${E2E_MARIADB_IMAGE:-mariadb:11.4}
+TIDB_IMAGE=${E2E_TIDB_IMAGE:-pingcap/tidb:v8.5.0}
 REDIS_IMAGE=${E2E_REDIS_IMAGE:-redis:7-alpine}
 VALKEY_IMAGE=${E2E_VALKEY_IMAGE:-valkey/valkey:8-alpine}
 KEYDB_IMAGE=${E2E_KEYDB_IMAGE:-eqalpha/keydb:alpine}
@@ -37,8 +43,8 @@ CH_IMAGE=${E2E_CH_IMAGE:-clickhouse/clickhouse-server:latest-alpine}
 MONGO_IMAGE=${E2E_MONGO_IMAGE:-mongo:8}
 NEO4J_IMAGE=${E2E_NEO4J_IMAGE:-neo4j:5-community}
 MSSQL_IMAGE=${E2E_MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}
-ONLY=${E2E_ONLY:-"postgres redis valkey keydb dragonfly clickhouse mongodb neo4j"}
-ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports)
+ONLY=${E2E_ONLY:-"postgres mysql mariadb tidb redis valkey keydb dragonfly clickhouse mongodb neo4j"}
+ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports, files)
 
 NET="xdp-e2e-$$"
 WORK=$(mktemp -d)
@@ -149,6 +155,149 @@ test_postgres() {
   check_fails "unknown deployment is rejected" "no backend for this user" psql "host=proxy-pg user=postgres.nope dbname=postgres sslmode=disable" -c "select 1"
   check_fails "login without deployment is rejected" "no backend for this user" psql "host=proxy-pg user=postgres dbname=postgres sslmode=disable" -c "select 1"
   check "large result passes through" "100000" psql "$base sslmode=require" -c "select count(*) from generate_series(1,100000)"
+}
+
+# The two official clients, kept running because starting a container per query takes long.
+start_mysql_clients() {
+  docker inspect cli-mysql >/dev/null 2>&1 && return 0
+  run_bg cli-mysql "$MYSQL_IMAGE" --entrypoint sleep "$MYSQL_IMAGE" infinity &&
+    run_bg cli-mariadb "$MARIADB_IMAGE" --entrypoint sleep "$MARIADB_IMAGE" infinity
+}
+
+# sql CLIENT TRANSPORT PASSWORD ARGS... : runs a query with the mysql or the mariadb client
+sql() {
+  local client=$1 transport=$2 password=$3 args=(-BN); shift 3
+  case $client-$transport in
+    mysql-tls) args+=(--ssl-mode=REQUIRED) ;;
+    mysql-plain) args+=(--ssl-mode=DISABLED --get-server-public-key) ;;
+    mariadb-tls) args+=(--ssl --skip-ssl-verify-server-cert) ;; # throw-away certificate
+    mariadb-plain) args+=(--skip-ssl) ;;
+  esac
+  docker exec -e MYSQL_PWD="$password" "cli-$client" "$client" "${args[@]}" "$@"
+}
+
+# whoami CLIENT TRANSPORT PASSWORD ARGS... : prints "user@host TLSv1.3" or "user@host plain", as the server sees it
+whoami() {
+  local out
+  out=$(sql "$@" -e "select current_user(); show status like 'Ssl_version'" 2>&1) || { echo "$out"; return 1; }
+  tr '\n\t' '  ' <<<"$out" | sed -E 's/Ssl_version +$/plain/; s/Ssl_version //'
+}
+
+# mysql_like NAME IMAGE SQL LOGINS SERVER_OPTIONS... : logins with both official clients, then attacks
+# from scripts/e2e_mysql_security.py. Two servers with different passwords, so that a wrong route
+# cannot go unnoticed. SQL creates the users on server a, LOGINS are "user:password" to try.
+mysql_like() {
+  local name=$1 image=$2 sql=$3 logins=$4; shift 4
+  local a=sec-$name-a b=sec-$name-b proxy=proxy-$name small=proxy-$name-small
+  local pw_a=admin-pw-a-5f1c pw_b=admin-pw-b-93de
+  echo "== $name ($image)"
+  # Server b has a certificate that BACKEND_TLS_CA_FILE can verify, server a makes its own.
+  make_certificate "$b" || { echo "openssl failed"; return 1; }
+  # Five broken logins are enough to block an address: the proxy must not cause any.
+  local options=(--max-connect-errors=5 --skip-name-resolve=OFF --host-cache-size=128 "$@")
+  run_bg "$a" "$image" -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD=$pw_a "$image" "${options[@]}" || return 1
+  run_bg "$b" "$image" -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD=$pw_b -v "$WORK/tls-$b:/tls:ro" "$image" "${options[@]}" \
+    --ssl-ca=/tls/ca.crt --ssl-cert=/tls/server.crt --ssl-key=/tls/server.key || return 1
+  start_mysql_clients || return 1
+  wait_for "$a" "$a" sql mysql tls $pw_a -h "$a" -u root -e "select 1" || return 1
+  wait_for "$b" "$b" sql mysql tls $pw_b -h "$b" -u root -e "select 1" || return 1
+
+  local env=(DATABASE_TYPE="$name" STATIC_BACKENDS="a=$a:3306,a.pool=$b:3306,b=$b:3306" PROXY_START_PORT=3306 DEBUG=true)
+  ALIASES=(-p 127.0.0.1::3306 -v "$WORK/tls-$b/ca.crt:/ca.crt:ro")
+  start_proxy "$proxy" "${env[@]}" && start_proxy "$small" "${env[@]}" MAX_CONNECTIONS=3 BACKEND_TLS_CA_FILE=/ca.crt
+  local started=$?
+  ALIASES=()
+  [ "$started" -eq 0 ] || return 1
+
+  root() { sql mysql tls $pw_a -h "$a" -u root -e "$1"; }
+  root "create database app; create table app.t (n int); create table app.big (s text);
+    insert into app.big values (repeat('x', 60000)); create user nopw; create user tlsonly identified by 'tls-pw' require ssl;
+    create user nat; grant all on app.* to nat; $sql" || return 1
+  local login user password client transport tls
+  for login in $logins; do
+    user=${login%%:*} password=${login#*:}
+    for client in mysql mariadb; do
+      [ "$client-$user" = mysql-ed ] && continue # the mysql client has no ed25519 plugin
+      for transport in tls plain; do
+        [ $transport = tls ] && tls=TLSv1.3 || tls=plain
+        root "flush privileges" # empties the cache of caching_sha2_password
+        check "$client client, user $user, $transport" "$user@% $tls" whoami $client $transport "$password" -h "$proxy" -u "$user.a"
+        [ "$user" = sha ] || continue
+        check "$client client, user $user, $transport, password cached" "$user@% $tls" whoami $client $transport "$password" -h "$proxy" -u "$user.a"
+      done
+    done
+  done
+  check_fails "wrong password" "Access denied for user 'nat'" sql mysql tls nope -h "$proxy" -u nat.a -e "select 1"
+  check "user without a password" "nopw@%" whoami mysql tls "" -h "$proxy" -u nopw.a
+  check_fails "and with one" "Access denied" whoami mysql tls nope -h "$proxy" -u nopw.a
+  check "REQUIRE SSL, client with TLS" "tlsonly@%" whoami mysql tls tls-pw -h "$proxy" -u tlsonly.a
+  check_fails "REQUIRE SSL, client without TLS" "Access denied" whoami mysql plain tls-pw -h "$proxy" -u tlsonly.a
+  check "pooled route (.pool)" "$b" sql mysql tls $pw_b -h "$proxy" -u root.a.pool -e "select if(@@ssl_cert = '/tls/server.crt', '$b', 'wrong server')"
+  check "database in the login" "app" sql mariadb tls nat-pw -h "$proxy" -u nat.a app -e "select database()"
+  check "queries, prepared statement, LOCAL INFILE" "2" docker exec -e MYSQL_PWD=nat-pw cli-mysql sh -c \
+    "printf '1\n2\n' > /tmp/n; mysql -h $proxy -u nat.a --local-infile=1 app -BNe \"load data local infile '/tmp/n' into table t; prepare s from 'select count(*) from t'; execute s\""
+  check "large result passes through" "24000000" docker exec -e MYSQL_PWD=nat-pw cli-mariadb sh -c \
+    "mariadb -h $proxy -u nat.a --skip-ssl-verify-server-cert app -BNe 'with recursive n as (select 1 i union all select i + 1 from n where i < 400) select s from big, n' | tr -d '\n' | wc -c"
+  check_fails "unknown deployment is rejected" "no backend for this user" sql mysql tls x -h "$proxy" -u nat.nope -e "select 1"
+  check_fails "login without deployment is rejected" "no backend for this user" sql mariadb plain x -h "$proxy" -u nat -e "select 1"
+  check "verified certificate of the backend" "root@% TLSv1.3" whoami mysql tls $pw_b -h "$small" -u root.b
+  check_fails "backend with a foreign certificate is refused" "backend unavailable" whoami mysql tls nat-pw -h "$small" -u nat.a
+
+  echo "== $name security ($image)"
+  port() { docker port "$1" 3306/tcp | head -1 | sed 's/.*://'; }
+  python3 scripts/e2e_mysql_security.py --product "$name" --proxy "$(port "$proxy")" --small "$(port "$small")" --small-limit 3 \
+    --a "$(port "$a")" --b "$(port "$b")" --proxy-container "$proxy" --small-container "$small" --b-container "$b"
+}
+
+# make_certificate HOST : an authority and a server certificate in $WORK/tls-HOST
+make_certificate() {
+  local dir=$WORK/tls-$1
+  mkdir "$dir" && {
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=e2e-ca -keyout "$dir/ca.key" -out "$dir/ca.crt" &&
+      openssl req -newkey rsa:2048 -nodes -subj "/CN=$1" -keyout "$dir/server.key" -out "$dir/server.csr" &&
+      openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAcreateserial -days 1 \
+        -extfile <(echo "subjectAltName=DNS:$1") -out "$dir/server.crt" && chmod 755 "$dir" && chmod 644 "$dir"/*
+  } >/dev/null 2>&1
+}
+
+test_mysql() {
+  mysql_like mysql "$MYSQL_IMAGE" "alter user nat identified with mysql_native_password by 'nat-pw';
+    create user sha identified with caching_sha2_password by 'sha-pw';
+    create user sha256 identified with sha256_password by 'sha256-pw'" \
+    "nat:nat-pw sha:sha-pw sha256:sha256-pw" --mysql-native-password=ON --local-infile=1
+}
+
+test_mariadb() {
+  mysql_like mariadb "$MARIADB_IMAGE" "alter user nat identified by 'nat-pw';
+    create user ed identified via ed25519 using password('ed-pw')" \
+    "nat:nat-pw ed:ed-pw" --plugin-load-add=auth_ed25519
+}
+
+test_tidb() {
+  echo "== tidb ($TIDB_IMAGE)"
+  # The defaults of TiDB have no TLS; the second server makes a certificate.
+  printf '[security]\nauto-tls = true\n' > "$WORK/tidb.toml"
+  run_bg tidb "$TIDB_IMAGE" "$TIDB_IMAGE" || return 1
+  run_bg tidb-tls "$TIDB_IMAGE" -v "$WORK/tidb.toml:/tidb.toml:ro" "$TIDB_IMAGE" -config /tidb.toml || return 1
+  start_mysql_clients || return 1
+  local server client transport tls
+  for server in tidb tidb-tls; do
+    wait_for "$server" "$server" sql mysql "" "" -h $server -P 4000 -u root -e "create user if not exists nat identified by 'nat-pw';
+      create user if not exists sha identified with caching_sha2_password by 'sha-pw'" || return 1
+  done
+  start_proxy proxy-tidb DATABASE_TYPE=tidb STATIC_BACKENDS=t=tidb:4000,t.pool=tidb-tls:4000 PROXY_START_PORT=3306 || return 1
+  for client in mysql mariadb; do
+    for transport in tls plain; do
+      [ $transport = tls ] && tls=TLSv1.3 || tls=plain
+      check "$client client, $transport, server without TLS" "nat@% plain" whoami $client $transport nat-pw -h proxy-tidb -u nat.t
+      check "$client client, $transport, server with TLS" "nat@% $tls" whoami $client $transport nat-pw -h proxy-tidb -u nat.t.pool
+    done
+    check "$client client, caching_sha2_password" "sha@% TLSv1.3" whoami $client tls sha-pw -h proxy-tidb -u sha.t.pool
+    check_fails "$client client, the password is not sent on in clear" "the server needs the full password but has no TLS" \
+      whoami $client tls sha-pw -h proxy-tidb -u sha.t
+  done
+  check_fails "wrong password" "Access denied for user 'nat'" whoami mysql tls nope -h proxy-tidb -u nat.t
+  check_fails "unknown deployment is rejected" "no backend for this user" whoami mysql tls nat-pw -h proxy-tidb -u nat.nope
 }
 
 # redis_like PREFIX IMAGE DATABASE_TYPE [CLI_IMAGE CLI SERVER...] : login routing with a real CLI.
@@ -372,6 +521,9 @@ test_sqlserver() {
 for t in $ONLY; do
   case $t in
     postgres|postgresql) test_postgres || FAILED=1 ;;
+    mysql) test_mysql || FAILED=1 ;;
+    mariadb) test_mariadb || FAILED=1 ;;
+    tidb) test_tidb || FAILED=1 ;;
     redis) test_redis || FAILED=1 ;;
     valkey) test_valkey || FAILED=1 ;;
     keydb) test_keydb || FAILED=1 ;;

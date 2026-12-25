@@ -8,6 +8,7 @@ pub mod discovery;
 pub mod gateway;
 pub mod health;
 pub mod logging;
+pub mod mysql;
 pub mod postgres;
 pub mod protocol;
 pub mod route;

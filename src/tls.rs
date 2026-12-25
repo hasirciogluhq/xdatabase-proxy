@@ -241,6 +241,13 @@ impl ServerCertVerifier for AcceptAny {
     }
 }
 
+/// Unpredictable bytes.
+pub fn random<const N: usize>() -> [u8; N] {
+    let mut bytes = [0; N];
+    default_provider().secure_random.fill(&mut bytes).expect("the system has random numbers");
+    bytes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +286,11 @@ mod tests {
         }
         assert!(Connector::new(Some(b"")).is_err());
         assert!(Connector::new(Some(b"-----BEGIN CERTIFICATE-----\nxx\n-----END CERTIFICATE-----\n")).is_err());
+    }
+
+    #[test]
+    fn random_bytes_differ() {
+        assert_ne!(random::<20>(), random::<20>());
     }
 
     #[test]

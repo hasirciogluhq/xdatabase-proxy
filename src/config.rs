@@ -13,6 +13,10 @@ pub enum DatabaseType {
     /// Username routing (the proxy terminates TLS if the client uses it) and SNI.
     Redis,
     Clickhouse,
+    /// Login based. The three differ in how the proxy introduces itself.
+    Mysql,
+    Mariadb,
+    Tidb,
     Neo4j,
     /// Username routing with TLS on both sides; SNI for strict connections or logins without a deployment.
     Sqlserver,
@@ -32,13 +36,17 @@ impl DatabaseType {
             // Same here, with the label redis.
             "redis" | "valkey" | "keydb" | "dragonfly" => Self::Redis,
             "clickhouse" => Self::Clickhouse,
+            "mysql" => Self::Mysql,
+            "mariadb" => Self::Mariadb,
+            "tidb" => Self::Tidb,
             "neo4j" => Self::Neo4j,
             "sqlserver" | "mssql" => Self::Sqlserver,
             "mongodb" => Self::Mongodb,
             "tls" => Self::Tls,
-            _ => {
-                bail!("unsupported DATABASE_TYPE {s:?} (postgresql, mongodb, redis, clickhouse, neo4j, sqlserver, tls)")
-            }
+            _ => bail!(
+                "unsupported DATABASE_TYPE {s:?} \
+                 (postgresql, mysql, mariadb, tidb, mongodb, redis, clickhouse, neo4j, sqlserver, tls)"
+            ),
         })
     }
 
@@ -48,6 +56,7 @@ impl DatabaseType {
             Self::Postgresql => "postgresql",
             Self::Redis => "redis",
             Self::Clickhouse => "clickhouse",
+            Self::Mysql | Self::Mariadb | Self::Tidb => "mysql",
             Self::Neo4j => "neo4j",
             Self::Sqlserver => "sqlserver",
             Self::Mongodb => "mongodb",
@@ -60,7 +69,7 @@ impl DatabaseType {
     /// established, so it is routed by SNI.
     pub const fn default_routing(self) -> &'static [Strategy] {
         match self {
-            Self::Postgresql => &[Strategy::Username],
+            Self::Postgresql | Self::Mysql | Self::Mariadb | Self::Tidb => &[Strategy::Username],
             Self::Redis | Self::Clickhouse | Self::Neo4j | Self::Sqlserver => &[Strategy::Username, Strategy::Sni],
             Self::Mongodb | Self::Tls => &[Strategy::Sni],
         }
@@ -68,6 +77,15 @@ impl DatabaseType {
 
     const fn sni_only(self) -> bool {
         matches!(self, Self::Mongodb | Self::Tls)
+    }
+
+    const fn is_mysql(self) -> bool {
+        matches!(self, Self::Mysql | Self::Mariadb | Self::Tidb)
+    }
+
+    /// TLS starts inside the protocol, so it cannot be passed through.
+    const fn always_terminates(self) -> bool {
+        matches!(self, Self::Postgresql) || self.is_mysql()
     }
 }
 
@@ -190,8 +208,8 @@ impl Config {
                 false
             }
             Some("terminate") if !tls_enabled => bail!("SNI_TLS_MODE=terminate needs TLS_ENABLED=true"),
-            Some("terminate") if database_type == DatabaseType::Postgresql => {
-                bail!("SNI_TLS_MODE does not apply to postgresql, which always terminates TLS")
+            Some("terminate") if database_type.always_terminates() => {
+                bail!("SNI_TLS_MODE does not apply to {}, which always terminates TLS", database_type.as_str())
             }
             Some("terminate") if database_type == DatabaseType::Sqlserver => {
                 bail!("SNI_TLS_MODE=terminate does not apply to sqlserver, whose backends need TLS")
@@ -209,7 +227,7 @@ impl Config {
         };
 
         let backend_tls_ca = env.get("BACKEND_TLS_CA_FILE");
-        if backend_tls_ca.is_some() && database_type != DatabaseType::Sqlserver {
+        if backend_tls_ca.is_some() && !database_type.is_mysql() && database_type != DatabaseType::Sqlserver {
             bail!("BACKEND_TLS_CA_FILE does not apply to {}", database_type.as_str());
         }
 
@@ -312,6 +330,9 @@ mod tests {
             ("KeyDB", Redis, true),
             ("Dragonfly", Redis, true),
             ("clickhouse", Clickhouse, true),
+            ("mysql", Mysql, true),
+            ("MariaDB", Mariadb, true),
+            ("tidb", Tidb, true),
             ("Neo4j", Neo4j, true),
             ("sqlserver", Sqlserver, true),
             ("MSSQL", Sqlserver, true),
@@ -320,16 +341,21 @@ mod tests {
             let c = load(&[("DATABASE_TYPE", name), ("STATIC_BACKENDS", "a=b:1")]).unwrap();
             assert_eq!((c.database_type, c.tls.is_some()), (want, tls), "{name:?}");
         }
-        assert!(load(&[("DATABASE_TYPE", "mysql")]).is_err());
+        assert!(load(&[("DATABASE_TYPE", "oracle")]).is_err());
+        for t in [Mysql, Mariadb, Tidb] {
+            assert_eq!((t.as_str(), t.default_routing()), ("mysql", &[crate::route::Strategy::Username][..]));
+        }
     }
 
     #[test]
     fn backend_tls_ca() {
         let ca = |db| load(&[("DATABASE_TYPE", db), ("BACKEND_TLS_CA_FILE", "ca.pem")]);
-        assert_eq!(ca("sqlserver").unwrap().backend_tls_ca.as_deref(), Some("ca.pem"));
+        for db in ["mysql", "mariadb", "tidb", "sqlserver"] {
+            assert_eq!(ca(db).unwrap().backend_tls_ca.as_deref(), Some("ca.pem"));
+            assert_eq!(load(&[("DATABASE_TYPE", db)]).unwrap().backend_tls_ca, None);
+        }
         // Elsewhere it would promise a check that nobody makes.
         assert!(ca("postgresql").is_err() && ca("redis").is_err());
-        assert_eq!(load(&[("DATABASE_TYPE", "sqlserver")]).unwrap().backend_tls_ca, None);
     }
 
     #[test]
@@ -373,6 +399,7 @@ mod tests {
             ("redis", "terminate", "", Some((true, true))),
             ("redis", "", "", Some((true, false))),
             ("postgresql", "terminate", "", None), // always terminates, setting does not apply
+            ("mariadb", "terminate", "", None),
             ("sqlserver", "", "", Some((true, false))),
             ("sqlserver", "terminate", "", None), // its backends need TLS
             ("sqlserver", "", "false", None),     // the password would be readable
@@ -430,7 +457,7 @@ mod tests {
         ) {
             if let Ok(c) = Config::from_lookup(|k| values.get(k).cloned()) {
                 prop_assert!(!c.sni_terminate || c.tls.is_some());
-                prop_assert!(!c.sni_terminate || c.database_type != DatabaseType::Postgresql);
+                prop_assert!(!c.sni_terminate || !c.database_type.always_terminates());
             }
         }
     }

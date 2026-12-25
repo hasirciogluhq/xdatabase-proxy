@@ -96,5 +96,7 @@ A session costs two sockets, one task and two 16 KiB copy buffers; CPU use is do
 | Service added but not routable | Missing `enabled`, `deployment-id` or wrong `database-type` label | Labels must match exactly, `database-type` must equal `DATABASE_TYPE` |
 | Services outside one namespace ignored | `WATCH_NAMESPACE` is set | Unset it and use the ClusterRole |
 | Connections dropped at start | `MAX_CONNECTIONS` reached | `connection limit reached, rejecting` |
+| MySQL `Access denied` or `Host … is not allowed` with a correct password | No account matches the proxy's address, or a pool sends change user with the suffixed name | `SELECT user, host FROM mysql.user`, [MySQL limits](databases/mysql.md#limits) |
+| MySQL `Host … is blocked` | Broken connections from the proxy reached `max_connect_errors` | `FLUSH HOSTS` (MySQL 8.4: `TRUNCATE performance_schema.host_cache`), then `backend login failed` in the proxy log |
 | psql Ctrl+C does nothing | CancelRequest is not routed | See [PostgreSQL limits](databases/postgresql.md#limits) |
 | `configuration error: …` at start | Invalid variable combination | [Configuration](configuration.md#validation-rules) |

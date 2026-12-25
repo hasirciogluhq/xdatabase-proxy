@@ -11,7 +11,7 @@ All settings are environment variables; there are no configuration files and no 
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| DATABASE_TYPE | postgresql | `postgresql`, `redis`, `clickhouse`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). `valkey`, `keydb` and `dragonfly` are accepted and treated as `redis` (Services keep the label `redis`). Case insensitive. See [Databases](databases/index.md) |
+| DATABASE_TYPE | postgresql | `postgresql`, `redis`, `clickhouse`, `sqlserver` (or `mssql`), `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). `valkey`, `keydb` and `dragonfly` are accepted and treated as `redis` (Services keep the label `redis`). Case insensitive. See [Databases](databases/index.md) |
 | SNI_TLS_MODE | passthrough | `passthrough` or `terminate`. How SNI routes handle TLS for redis, clickhouse, mongodb and tls. See [Routing strategies](routing-strategies.md#tls-terminate-or-pass-through) |
 
 ## Listener and limits
@@ -45,6 +45,7 @@ All settings are environment variables; there are no configuration files and no 
 | TLS_CERT_FILE, TLS_KEY_FILE | empty | PEM files for file mode. The certificate file may contain the chain |
 | TLS_SECRET_NAME | empty | Secret of type `kubernetes.io/tls` in `NAMESPACE`, for kubernetes mode. Created if missing and auto generation is on |
 | TLS_AUTO_GENERATE | true | Create a self-signed certificate when none exists |
+| BACKEND_TLS_CA_FILE | empty | Only for sqlserver. PEM file with the certificate authorities for TLS to the backends. Empty accepts any certificate. See [SQL Server](databases/sqlserver.md#encryption) |
 | TLS_RENEWAL_THRESHOLD_DAYS | 30 | Re-issue the proxy's **own** self-signed certificate this many days before expiry. Certificates you provide are never replaced |
 
 See [TLS](tls.md).
@@ -52,7 +53,8 @@ See [TLS](tls.md).
 ## Validation rules
 
 - `DATABASE_TYPE`, `SNI_TLS_MODE`, `DISCOVERY_MODE` and `TLS_MODE` must have a known value.
-- `SNI_TLS_MODE=terminate` needs `TLS_ENABLED=true` and is rejected for postgresql, which always terminates TLS.
+- `SNI_TLS_MODE=terminate` needs `TLS_ENABLED=true` and is rejected for postgresql, which always terminates TLS, and for sqlserver, whose backends need TLS.
+- sqlserver needs `TLS_ENABLED=true`. `BACKEND_TLS_CA_FILE` is rejected for every other type.
 - With TLS enabled, file mode needs both `TLS_CERT_FILE` and `TLS_KEY_FILE`, and kubernetes mode needs `TLS_SECRET_NAME`.
 - A malformed `STATIC_BACKENDS` entry stops startup.
 - Kubernetes API access is needed when discovery is kubernetes or TLS is enabled in kubernetes mode. Outside a pod set `KUBECONFIG`, otherwise startup fails with `kubernetes client: … (outside a pod set KUBECONFIG)`.

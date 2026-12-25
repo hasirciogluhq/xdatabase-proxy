@@ -22,7 +22,7 @@ The pair (deployment, pooled) is the **route key**. Every connection is reduced 
 
 | Strategy | Where the key comes from | Databases |
 | --- | --- | --- |
-| username | The login in the first client message: `user.deployment[.pool]` | PostgreSQL, Redis, ClickHouse |
+| username | The login in the first client message: `user.deployment[.pool]` | PostgreSQL, Redis, ClickHouse, SQL Server |
 | sni | The TLS server name the client connected to: `deployment[.pool].any.domain` | All, required for MongoDB and `tls` |
 
 With username routing the proxy removes the suffix before forwarding, so the backend sees `alice`. With SNI routing nothing in the login changes.
@@ -44,6 +44,7 @@ Details: [Service discovery](service-discovery.md).
 | --- | --- | --- | --- |
 | PostgreSQL | proxy | yes (auto self-signed by default) | plain TCP |
 | Redis / ClickHouse routed by username | proxy | yes | plain TCP |
+| SQL Server | proxy | yes | TLS, started by the proxy |
 | SNI route, `SNI_TLS_MODE=passthrough` (default) | backend | no | the client's TLS, untouched |
 | SNI route, `SNI_TLS_MODE=terminate` | proxy | yes | plain TCP |
 

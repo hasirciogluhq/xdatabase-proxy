@@ -31,6 +31,9 @@ Configuration errors are printed as `configuration error: …` on standard error
 | ERROR | dial failed | Backend unreachable within `DIAL_TIMEOUT_SECONDS`. Fields `backend`, `error` |
 | DEBUG | startup failed | PostgreSQL startup malformed, too slow, CancelRequest, direct TLS without TLS, too many negotiation packets |
 | DEBUG | login read failed | Redis or ClickHouse first message not routable |
+| DEBUG | login failed | SQL Server client went away, was too slow, or sent something else than PRELOGIN, TLS and LOGIN7 |
+| DEBUG | unsupported login | SQL Server login of a kind that is not supported. Field `error` |
+| ERROR | backend login failed | SQL Server was reached, but did not encrypt, had a refused certificate, did not answer or redirects clients. Fields `backend`, `error`. A wrong password is not logged |
 | DEBUG | tls handshake failed | Client TLS handshake with the proxy failed (often an untrusted certificate) |
 | DEBUG | sni route unavailable | Server name has no usable route; field `host`. The proxy then tries username routing or closes |
 | DEBUG | plaintext connection but protocol is routed by SNI only | Plaintext client on mongodb or tls |

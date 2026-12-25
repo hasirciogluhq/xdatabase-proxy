@@ -26,6 +26,7 @@ Version changes and upgrade checks are in [Upgrading](upgrading.md).
 | KeyDB | keydb or redis | Same as Redis | [Redis](databases/redis.md) |
 | Dragonfly | dragonfly or redis | Same as Redis | [Redis](databases/redis.md#dragonfly) |
 | ClickHouse (native protocol) | clickhouse | User in the Hello packet and/or TLS server name | [ClickHouse](databases/clickhouse.md) |
+| SQL Server | sqlserver | User in the login and/or TLS server name | [SQL Server](databases/sqlserver.md) |
 | MongoDB | mongodb | TLS server name only | [MongoDB and TLS](databases/mongodb.md) |
 | Any TLS-first protocol | tls | TLS server name only | [MongoDB and TLS](databases/mongodb.md#generic-tls-protocols) |
 | MySQL, MariaDB | not supported yet | | |

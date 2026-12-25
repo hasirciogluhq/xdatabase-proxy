@@ -49,16 +49,14 @@ pub struct Handler {
 
 impl server::Handler for Handler {
     async fn handle(&self, conn: TcpStream, remote: SocketAddr) {
-        self.session(conn).instrument(connection_span(remote)).await;
+        // Everything before the backend is reached must fit in this time.
+        let deadline = Instant::now() + LOGIN_TIMEOUT;
+        self.session(Peek::new(Box::new(conn)), deadline).instrument(connection_span(remote)).await;
     }
 }
 
 impl Handler {
-    async fn session(&self, conn: TcpStream) {
-        // Everything before the backend is reached must fit in this time.
-        let deadline = Instant::now() + LOGIN_TIMEOUT;
-        let mut client: Client = Peek::new(Box::new(conn));
-
+    pub(crate) async fn session(&self, mut client: Client, deadline: Instant) {
         let Ok(header) = by(deadline, client.peek(tls::MAX_LEN, |b| Ok(b.first_chunk::<5>().copied()))).await else {
             return;
         };

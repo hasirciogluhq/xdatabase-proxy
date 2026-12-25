@@ -10,7 +10,7 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
 use tokio_rustls::{TlsConnector, client::TlsStream};
@@ -112,7 +112,11 @@ pub async fn read_until_closed(conn: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
 }
 
 /// TLS handshake without certificate verification. `name` may be an IP address: then no SNI is sent.
-pub async fn tls_connect(conn: TcpStream, name: &str, alpn: &[&[u8]]) -> std::io::Result<TlsStream<TcpStream>> {
+pub async fn tls_connect<S: AsyncRead + AsyncWrite + Unpin>(
+    conn: S,
+    name: &str,
+    alpn: &[&[u8]],
+) -> std::io::Result<TlsStream<S>> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

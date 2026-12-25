@@ -22,6 +22,7 @@ use xdatabase_proxy::tls::{Connector, Terminator};
 use xdatabase_proxy::{logging, mysql, postgres, sqlserver};
 
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+/// From the signal to stop until the last session is cut.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
 const CERTIFICATE_REFRESH: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -159,7 +160,17 @@ async fn serve(config: &Config, handler: impl Handler, ready: Ready, shutdown: i
     let listener = listen(config.proxy_port).with_context(|| format!("listen on port {}", config.proxy_port))?;
     ready.set(true);
     info!(port = %config.proxy_port, "listening");
-    let server = Server { handler, max_connections: config.max_connections, drain_timeout: DRAIN_TIMEOUT };
+    let delay = config.shutdown_delay;
+    // Load balancers learn late that this instance stops, so clients keep coming for a moment.
+    let shutdown = async {
+        shutdown.await;
+        if !delay.is_zero() {
+            info!(seconds = delay.as_secs(), "stopping, still accepting connections");
+            tokio::time::sleep(delay).await;
+        }
+    };
+    let drain_timeout = DRAIN_TIMEOUT.saturating_sub(delay);
+    let server = Server { handler, max_connections: config.max_connections, drain_timeout };
     server.serve(listener, shutdown).await;
     ready.set(false);
     info!("stopped");

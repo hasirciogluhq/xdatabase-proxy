@@ -132,6 +132,8 @@ pub struct Config {
     /// 0 means unlimited.
     pub max_connections: usize,
     pub dial_timeout: Duration,
+    /// How long new clients are still accepted after SIGTERM.
+    pub shutdown_delay: Duration,
     pub discovery: Discovery,
     /// `deployment[.pool]=host:port,...`
     pub static_backends: String,
@@ -148,6 +150,11 @@ pub struct Config {
     /// Certificate authorities (PEM file) for TLS to backends. None accepts any certificate.
     pub backend_tls_ca: Option<String>,
 }
+
+/// Kubernetes sends clients to a pod for a moment after it told the pod to stop.
+const POD_SHUTDOWN_DELAY: u32 = 5;
+/// The delay is part of the time that running sessions get, so it must stay below that.
+const MAX_SHUTDOWN_DELAY: u32 = 20;
 
 /// Reads one variable; empty counts as unset.
 struct Env<F>(F);
@@ -226,6 +233,13 @@ impl Config {
             Some(mode) => bail!("unknown DISCOVERY_MODE {mode:?} (static, kubernetes)"),
         };
 
+        // Kubernetes sets this variable in every container.
+        let in_pod = env.get("KUBERNETES_SERVICE_HOST").is_some();
+        let shutdown_delay = env.uint("SHUTDOWN_DELAY_SECONDS", if in_pod { POD_SHUTDOWN_DELAY } else { 0 });
+        if shutdown_delay > MAX_SHUTDOWN_DELAY {
+            bail!("SHUTDOWN_DELAY_SECONDS must be at most {MAX_SHUTDOWN_DELAY}");
+        }
+
         let backend_tls_ca = env.get("BACKEND_TLS_CA_FILE");
         if backend_tls_ca.is_some() && !database_type.is_mysql() && database_type != DatabaseType::Sqlserver {
             bail!("BACKEND_TLS_CA_FILE does not apply to {}", database_type.as_str());
@@ -244,6 +258,7 @@ impl Config {
             health_port: env.port("HEALTH_SERVER_PORT", 8080)?,
             max_connections: env.uint("MAX_CONNECTIONS", 10_000) as usize,
             dial_timeout: Duration::from_secs(env.uint("DIAL_TIMEOUT_SECONDS", 5).into()),
+            shutdown_delay: Duration::from_secs(shutdown_delay.into()),
             discovery,
             static_backends,
             namespace: env
@@ -368,6 +383,17 @@ mod tests {
         assert_eq!((&tls.source, tls.auto_generate), (&TlsSource::Memory, true));
         assert_eq!(tls.renewal_window, Duration::from_secs(30 * 86400));
         assert!(!c.debug && c.needs_kube());
+    }
+
+    #[test]
+    fn shutdown_delay() {
+        let delay = |vars: &[(&str, &str)]| load(vars).map(|c| c.shutdown_delay.as_secs());
+        let pod = ("KUBERNETES_SERVICE_HOST", "10.0.0.1");
+        assert_eq!(delay(&[]).unwrap(), 0);
+        assert_eq!(delay(&[pod]).unwrap(), 5);
+        assert_eq!(delay(&[pod, ("SHUTDOWN_DELAY_SECONDS", "0")]).unwrap(), 0);
+        assert_eq!(delay(&[("SHUTDOWN_DELAY_SECONDS", "20")]).unwrap(), 20);
+        assert!(delay(&[("SHUTDOWN_DELAY_SECONDS", "21")]).is_err());
     }
 
     #[test]

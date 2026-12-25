@@ -15,7 +15,7 @@ docker run -d --name xdatabase-proxy --restart unless-stopped \
   -e STATIC_BACKENDS="db1=db.internal:5432,db1.pool=db.internal:6432" \
   -e TLS_CERT_FILE=/tls/tls.crt -e TLS_KEY_FILE=/tls/tls.key -e TLS_AUTO_GENERATE=false \
   -v /etc/xdatabase/tls:/tls:ro \
-  ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0
+  ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0
 ```
 <!-- x-release-please-end -->
 
@@ -32,7 +32,7 @@ Notes:
 ```yaml
 services:
   proxy:
-    image: ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0
+    image: ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0
     ports: ["5432:5432"]
     environment:
       STATIC_BACKENDS: app=postgres:5432,app.pool=pgbouncer:6432
@@ -55,11 +55,11 @@ Several protocols on one host:
 ```yaml
 services:
   proxy-pg:
-    image: ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0
+    image: ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0
     ports: ["5432:5432"]
     environment: { STATIC_BACKENDS: "app=postgres:5432" }
   proxy-redis:
-    image: ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0
+    image: ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0
     ports: ["6379:6379"]
     environment: { DATABASE_TYPE: redis, PROXY_START_PORT: "6379", HEALTH_SERVER_PORT: "8081", STATIC_BACKENDS: "cache=redis:6379" }
 ```
@@ -73,7 +73,7 @@ Build the binary (or copy it out of the image):
 ```bash
 cargo build --release    # target/release/xdatabase-proxy
 # or
-docker create --name x ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0 && docker cp x:/xdatabase-proxy . && docker rm x
+docker create --name x ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0 && docker cp x:/xdatabase-proxy . && docker rm x
 ```
 <!-- x-release-please-end -->
 

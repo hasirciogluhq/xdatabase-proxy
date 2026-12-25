@@ -32,7 +32,7 @@ Verify provenance:
 
 <!-- x-release-please-start-version -->
 ```bash
-gh attestation verify oci://ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0 --owner hasirciogluhq
+gh attestation verify oci://ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0 --owner hasirciogluhq
 ```
 <!-- x-release-please-end -->
 

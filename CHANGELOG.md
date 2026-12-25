@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0](https://github.com/hasirciogluhq/xdatabase-proxy/compare/v2.3.0...v2.4.0) (2026-12-25)
+
+
+### Features
+
+* accept DATABASE_TYPE=dragonfly ([42c65da](https://github.com/hasirciogluhq/xdatabase-proxy/commit/42c65dacc94a51b1fd2d515a3e405687e171317f))
+* accept DATABASE_TYPE=keydb ([b1f5775](https://github.com/hasirciogluhq/xdatabase-proxy/commit/b1f5775559b4d175df521c5217549490677a761b))
+* accept DATABASE_TYPE=valkey ([ef608fa](https://github.com/hasirciogluhq/xdatabase-proxy/commit/ef608faedf976e3fd81017cd8cc6ce0be3c288e1))
+* support Dragonfly ([cca2628](https://github.com/hasirciogluhq/xdatabase-proxy/commit/cca2628f1a0fdc74685f004a862a28a4d3df224b))
+* support KeyDB ([de68a08](https://github.com/hasirciogluhq/xdatabase-proxy/commit/de68a086237db219d894705d1002750aa237d113))
+* support Valkey ([8e2a8df](https://github.com/hasirciogluhq/xdatabase-proxy/commit/8e2a8dfe8d8991d9a39483eec66af243e0706dfe))
+
 ## [2.3.0](https://github.com/hasirciogluhq/xdatabase-proxy/compare/v2.2.0...v2.3.0) (2026-12-24)
 
 

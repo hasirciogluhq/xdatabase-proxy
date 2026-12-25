@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0](https://github.com/hasirciogluhq/xdatabase-proxy/compare/v2.5.0...v2.6.0) (2026-12-25)
+
+
+### Features
+
+* DUPLICATE_ROUTES=reject refuses a deployment id that several Services claim ([8d4808e](https://github.com/hasirciogluhq/xdatabase-proxy/commit/8d4808ea6615843815f827a4b985b7bc9e627530))
+* lossless rolling updates and protection against duplicate deployment ids ([046a2f9](https://github.com/hasirciogluhq/xdatabase-proxy/commit/046a2f9a94b032dd7cc869a535c28339f1a7c0dd))
+
+
+### Bug Fixes
+
+* keep accepting connections for 5 seconds after SIGTERM in Kubernetes ([8c3ce7d](https://github.com/hasirciogluhq/xdatabase-proxy/commit/8c3ce7d664e4db9f368a3bb09d0d8936db30b612))
+
 ## [2.5.0](https://github.com/hasirciogluhq/xdatabase-proxy/compare/v2.4.0...v2.5.0) (2026-12-25)
 
 

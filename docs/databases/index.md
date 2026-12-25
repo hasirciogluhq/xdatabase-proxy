@@ -18,8 +18,9 @@ One page per protocol: how clients connect, what the proxy reads and rewrites, w
 | [Dragonfly](redis.md#dragonfly) | dragonfly or redis | yes, same as Redis | yes | username and sni | same code path as Redis, e2e with real Dragonfly 2.2 |
 | [ClickHouse](clickhouse.md) | clickhouse | yes, native Hello packet | yes | username and sni | unit tests and e2e with real ClickHouse |
 | [Neo4j](neo4j.md) | neo4j | yes, Bolt HELLO or LOGON | yes | username and sni | unit tests and e2e with real Neo4j 5 Community |
+| [SQL Server](sqlserver.md) | sqlserver, mssql | yes, LOGIN7 message | yes, for strict connections and logins without a deployment | username and sni | unit tests and e2e with real SQL Server 2022 |
 | [MongoDB](mongodb.md) | mongodb | no | yes, required | sni | e2e with real MongoDB 8 (passthrough and terminate) |
 | [Generic TLS](mongodb.md#generic-tls-protocols) | tls | no | yes, required | sni | unit tests with a TLS backend |
 | MySQL / MariaDB | – | – | – | – | planned |
 
-Default ports in the examples: PostgreSQL 5432, Redis 6379, ClickHouse 9000, Neo4j 7687, MongoDB 27017. The proxy listens on `PROXY_START_PORT` (default 5432) whatever the type, so set it to the port your clients expect.
+Default ports in the examples: PostgreSQL 5432, Redis 6379, ClickHouse 9000, Neo4j 7687, SQL Server 1433, MongoDB 27017. The proxy listens on `PROXY_START_PORT` (default 5432) whatever the type, so set it to the port your clients expect.

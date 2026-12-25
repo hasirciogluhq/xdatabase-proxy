@@ -17,9 +17,10 @@ nav_order: 17
 | postgres | PostgreSQL handler: direct TLS, SSLRequest and GSSENCRequest negotiation, StartupMessage rewrite, error responses |
 | gateway | Handler for Redis, ClickHouse, Neo4j, MongoDB and tls: ClientHello peek, SNI passthrough or termination, otherwise TLS termination and username routing |
 | bolt | Login phase of Neo4j: version agreed with the client and then with the backend, HELLO and LOGON |
-| protocol | Parsers and encoders of the first message: PostgreSQL startup, Redis (AUTH, HELLO AUTH, `-ERR` replies), ClickHouse (native Hello), Bolt (handshake, HELLO, LOGON, FAILURE), TLS record and server name |
+| sqlserver | Handler for SQL Server: PRELOGIN and TLS with the client, LOGIN7, the same with the backend; strict connections go to the gateway |
+| protocol | Parsers and encoders of the first message: PostgreSQL startup, Redis (AUTH, HELLO AUTH, `-ERR` replies), ClickHouse (native Hello), Bolt (handshake, HELLO, LOGON, FAILURE), SQL Server (PRELOGIN, LOGIN7), TLS record and server name |
 | discovery | Static table and Kubernetes watcher with route index, routing label filter and ambiguity warning |
-| tls | Self-signed certificate generation and inspection, TLS acceptors with a replaceable certificate |
+| tls | Self-signed certificate generation and inspection, TLS acceptors with a replaceable certificate, TLS to backends |
 | certstore | Certificate stores (file, Kubernetes Secret, memory) and `ensure`: load, generate or renew |
 | health, logging | `/health` and `/ready`; JSON log lines |
 
@@ -31,6 +32,7 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
                     ┌────────────── main.rs ──────────────┐
  client ─TCP─▶ server::Server ─▶ Handler (one per DATABASE_TYPE)
                                     ├─ postgres::Handler
+                                    ├─ sqlserver::Handler
                                     └─ gateway::Handler ─ Login: Redis | ClickHouse | Neo4j | none
                                           │
                                    route::Resolver
@@ -48,6 +50,7 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
 | redis | gateway::Handler | protocol::redis | username, sni |
 | clickhouse | gateway::Handler | protocol::clickhouse | username, sni |
 | neo4j | gateway::Handler, bolt | protocol::bolt | username, sni |
+| sqlserver | sqlserver::Handler | protocol::tds | username, sni |
 | mongodb, tls | gateway::Handler | none | sni |
 
 ## Life of a PostgreSQL connection

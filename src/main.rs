@@ -17,8 +17,8 @@ use xdatabase_proxy::gateway::{self, Login};
 use xdatabase_proxy::health::{self, Ready};
 use xdatabase_proxy::route::Resolver;
 use xdatabase_proxy::server::{Handler, Server, listen};
-use xdatabase_proxy::tls::Terminator;
-use xdatabase_proxy::{logging, postgres};
+use xdatabase_proxy::tls::{Connector, Terminator};
+use xdatabase_proxy::{logging, postgres, sqlserver};
 
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
@@ -94,6 +94,13 @@ async fn run(config: Config) -> Result<()> {
     let login = match config.database_type {
         DatabaseType::Postgresql => {
             let handler = postgres::Handler { tls, resolver, dial_timeout };
+            return serve(&config, handler, ready, shutdown).await;
+        }
+        DatabaseType::Sqlserver => {
+            let tls = tls.context("sqlserver needs a certificate")?;
+            let ca = config.backend_tls_ca.as_ref().map(std::fs::read).transpose().context("BACKEND_TLS_CA_FILE")?;
+            let backend_tls = Connector::tds(ca.as_deref()).context("BACKEND_TLS_CA_FILE")?;
+            let handler = sqlserver::Handler::new(tls, backend_tls, resolver, dial_timeout);
             return serve(&config, handler, ready, shutdown).await;
         }
         DatabaseType::Redis => Some(Login::Redis),

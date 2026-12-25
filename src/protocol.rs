@@ -9,6 +9,7 @@ pub mod bolt;
 pub mod clickhouse;
 pub mod postgres;
 pub mod redis;
+pub mod tds;
 pub mod tls;
 
 use std::fmt;

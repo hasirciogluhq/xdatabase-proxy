@@ -9,7 +9,7 @@ permalink: /
 XDatabase Proxy is a small database connection router written in Rust. Clients connect to one endpoint. The proxy looks at the login or at the TLS server name, finds the matching backend and forwards the connection. Behind one address you can run hundreds of databases, each with a direct and a pooled endpoint, without handing out internal host names.
 
 <!-- x-release-please-start-version -->
-These docs describe the code on `main`, currently release **v2.3.0** (image `ghcr.io/hasirciogluhq/xdatabase-proxy`, tags without `v`).
+These docs describe the code on `main`, currently release **v2.4.0** (image `ghcr.io/hasirciogluhq/xdatabase-proxy`, tags without `v`).
 <!-- x-release-please-end -->
 Version changes and upgrade checks are in [Upgrading](upgrading.md).
 
@@ -27,6 +27,7 @@ Version changes and upgrade checks are in [Upgrading](upgrading.md).
 | Dragonfly | dragonfly or redis | Same as Redis | [Redis](databases/redis.md#dragonfly) |
 | ClickHouse (native protocol) | clickhouse | User in the Hello packet and/or TLS server name | [ClickHouse](databases/clickhouse.md) |
 | Neo4j (Bolt) | neo4j | Login `user.deployment[.pool]` and/or TLS server name | [Neo4j](databases/neo4j.md) |
+| SQL Server | sqlserver | User in the login and/or TLS server name | [SQL Server](databases/sqlserver.md) |
 | MongoDB | mongodb | TLS server name only | [MongoDB and TLS](databases/mongodb.md) |
 | Any TLS-first protocol | tls | TLS server name only | [MongoDB and TLS](databases/mongodb.md#generic-tls-protocols) |
 | MySQL, MariaDB | not supported yet | | |

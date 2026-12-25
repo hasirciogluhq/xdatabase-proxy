@@ -50,13 +50,14 @@ Because names are lower cased, deployment ids used for SNI routing must be lower
 | --- | --- |
 | PostgreSQL | Login first. The server name only when the login has no deployment |
 | Redis, ClickHouse, Neo4j | Server name first if the client uses TLS and a route allows sni. Otherwise the login |
+| SQL Server | Login first. The server name only when the login has no deployment, or for strict connections |
 | MongoDB, tls | Server name only |
 
 Details and the label that controls this: [Routing strategies](routing-strategies.md).
 
 ## Database name (PostgreSQL)
 
-If the client sends no database, or the database equals the full login, the proxy sends `postgres`. psql does the latter when no `dbname` is given. Any other database name is forwarded as is. Redis database numbers and ClickHouse or Neo4j databases are never changed.
+If the client sends no database, or the database equals the full login, the proxy sends `postgres`. psql does the latter when no `dbname` is given. Any other database name is forwarded as is. Redis database numbers and the databases of ClickHouse, Neo4j and SQL Server are never changed.
 
 ## Direct and pooled endpoints
 
@@ -73,5 +74,7 @@ One deployment can expose two backends: a direct one (migrations, long transacti
 | Too slow (10 s), malformed, connection limit | closed | closed | closed |
 
 Neo4j clients see the same texts as a Bolt failure, see [Neo4j](databases/neo4j.md#errors).
+
+SQL Server clients get the same texts as PostgreSQL, with the error numbers in [SQL Server](databases/sqlserver.md#errors).
 
 Messages never contain backend addresses. Details are in the proxy log, see [Log messages](reference/log-messages.md).

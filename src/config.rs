@@ -14,6 +14,8 @@ pub enum DatabaseType {
     Redis,
     Clickhouse,
     Neo4j,
+    /// Username routing with TLS on both sides; SNI for strict connections or logins without a deployment.
+    Sqlserver,
     /// No username is available before authentication, so only SNI routes these.
     Mongodb,
     Tls,
@@ -31,9 +33,12 @@ impl DatabaseType {
             "redis" | "valkey" | "keydb" | "dragonfly" => Self::Redis,
             "clickhouse" => Self::Clickhouse,
             "neo4j" => Self::Neo4j,
+            "sqlserver" | "mssql" => Self::Sqlserver,
             "mongodb" => Self::Mongodb,
             "tls" => Self::Tls,
-            _ => bail!("unsupported DATABASE_TYPE {s:?} (postgresql, mongodb, redis, clickhouse, neo4j, tls)"),
+            _ => {
+                bail!("unsupported DATABASE_TYPE {s:?} (postgresql, mongodb, redis, clickhouse, neo4j, sqlserver, tls)")
+            }
         })
     }
 
@@ -44,6 +49,7 @@ impl DatabaseType {
             Self::Redis => "redis",
             Self::Clickhouse => "clickhouse",
             Self::Neo4j => "neo4j",
+            Self::Sqlserver => "sqlserver",
             Self::Mongodb => "mongodb",
             Self::Tls => "tls",
         }
@@ -55,7 +61,7 @@ impl DatabaseType {
     pub const fn default_routing(self) -> &'static [Strategy] {
         match self {
             Self::Postgresql => &[Strategy::Username],
-            Self::Redis | Self::Clickhouse | Self::Neo4j => &[Strategy::Username, Strategy::Sni],
+            Self::Redis | Self::Clickhouse | Self::Neo4j | Self::Sqlserver => &[Strategy::Username, Strategy::Sni],
             Self::Mongodb | Self::Tls => &[Strategy::Sni],
         }
     }
@@ -121,6 +127,8 @@ pub struct Config {
     pub kube_context: Option<String>,
     /// None when TLS is disabled.
     pub tls: Option<Tls>,
+    /// Certificate authorities (PEM file) for TLS to backends. None accepts any certificate.
+    pub backend_tls_ca: Option<String>,
 }
 
 /// Reads one variable; empty counts as unset.
@@ -172,6 +180,9 @@ impl Config {
         let database_type = DatabaseType::parse(&env.lower("DATABASE_TYPE").unwrap_or("postgresql".into()))?;
 
         let mut tls_enabled = env.bool("TLS_ENABLED", true);
+        if database_type == DatabaseType::Sqlserver && !tls_enabled {
+            bail!("DATABASE_TYPE=sqlserver needs TLS_ENABLED=true, its logins are readable without encryption");
+        }
         let sni_terminate = match env.lower("SNI_TLS_MODE").as_deref() {
             None | Some("passthrough") => {
                 // The backend terminates TLS, so the proxy needs no certificate.
@@ -181,6 +192,9 @@ impl Config {
             Some("terminate") if !tls_enabled => bail!("SNI_TLS_MODE=terminate needs TLS_ENABLED=true"),
             Some("terminate") if database_type == DatabaseType::Postgresql => {
                 bail!("SNI_TLS_MODE does not apply to postgresql, which always terminates TLS")
+            }
+            Some("terminate") if database_type == DatabaseType::Sqlserver => {
+                bail!("SNI_TLS_MODE=terminate does not apply to sqlserver, whose backends need TLS")
             }
             Some("terminate") => true,
             Some(mode) => bail!("unknown SNI_TLS_MODE {mode:?} (passthrough, terminate)"),
@@ -193,6 +207,11 @@ impl Config {
             Some("kubernetes") => Discovery::Kubernetes,
             Some(mode) => bail!("unknown DISCOVERY_MODE {mode:?} (static, kubernetes)"),
         };
+
+        let backend_tls_ca = env.get("BACKEND_TLS_CA_FILE");
+        if backend_tls_ca.is_some() && database_type != DatabaseType::Sqlserver {
+            bail!("BACKEND_TLS_CA_FILE does not apply to {}", database_type.as_str());
+        }
 
         let tls = if tls_enabled { Some(load_tls(&env)?) } else { None };
 
@@ -218,6 +237,7 @@ impl Config {
             kubeconfig: env.get("KUBECONFIG"),
             kube_context: env.get("KUBE_CONTEXT"),
             tls,
+            backend_tls_ca,
         })
     }
 
@@ -293,12 +313,23 @@ mod tests {
             ("Dragonfly", Redis, true),
             ("clickhouse", Clickhouse, true),
             ("Neo4j", Neo4j, true),
+            ("sqlserver", Sqlserver, true),
+            ("MSSQL", Sqlserver, true),
             ("tls", Tls, false),
         ] {
             let c = load(&[("DATABASE_TYPE", name), ("STATIC_BACKENDS", "a=b:1")]).unwrap();
             assert_eq!((c.database_type, c.tls.is_some()), (want, tls), "{name:?}");
         }
         assert!(load(&[("DATABASE_TYPE", "mysql")]).is_err());
+    }
+
+    #[test]
+    fn backend_tls_ca() {
+        let ca = |db| load(&[("DATABASE_TYPE", db), ("BACKEND_TLS_CA_FILE", "ca.pem")]);
+        assert_eq!(ca("sqlserver").unwrap().backend_tls_ca.as_deref(), Some("ca.pem"));
+        // Elsewhere it would promise a check that nobody makes.
+        assert!(ca("postgresql").is_err() && ca("redis").is_err());
+        assert_eq!(load(&[("DATABASE_TYPE", "sqlserver")]).unwrap().backend_tls_ca, None);
     }
 
     #[test]
@@ -342,6 +373,9 @@ mod tests {
             ("redis", "terminate", "", Some((true, true))),
             ("redis", "", "", Some((true, false))),
             ("postgresql", "terminate", "", None), // always terminates, setting does not apply
+            ("sqlserver", "", "", Some((true, false))),
+            ("sqlserver", "terminate", "", None), // its backends need TLS
+            ("sqlserver", "", "false", None),     // the password would be readable
             ("mongodb", "bogus", "", None),
         ] {
             let got = load(&[("DATABASE_TYPE", db), ("SNI_TLS_MODE", mode), ("TLS_ENABLED", tls)]);

@@ -9,7 +9,7 @@ nav_order: 18
 
 ```
 src/main.rs                  wiring, signals, Kubernetes client, certificate refresh
-src/                         config, server, stream, postgres, gateway, bolt, protocol, route, discovery, tls, certstore, health, logging
+src/                         config, server, stream, postgres, sqlserver, gateway, bolt, protocol, route, discovery, tls, certstore, health, logging
 tests/                       integration tests: handlers over real sockets, the real binary
 kubernetes/                  base, production/nodeport, production/daemonset-hostport, development, test
 scripts/                     dev-run.sh, local-deploy.sh, e2e.sh
@@ -41,7 +41,7 @@ The Rust version is set in `rust-toolchain.toml`; rustup installs it on first us
 | --- | --- | --- |
 | Unit | `mod tests` in each module | Configuration rules, login and host parsing, protocol parsing, certificate generation and renewal, connection limit, drain and accept errors, Service index, routing labels, ambiguity warning, the watcher against a fake API server, log format, probes |
 | Property ([proptest](https://github.com/proptest-rs/proptest)) | next to the unit tests | Parsers never panic and survive a round trip, fragmentation of the input does not matter, reads are bounded, the Service index equals one built from scratch after any changes. Structured input uses `#[derive(Arbitrary)]` |
-| Integration | `tests/` | Both handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
+| Integration | `tests/` | All handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
 
 [Kani](https://github.com/model-checking/kani) proves for all inputs up to a bounded length that the parsers do not panic, overflow or read out of bounds. Proofs are the `#[kani::proof]` functions next to the parsers:
 
@@ -62,16 +62,20 @@ cargo kani
 | keydb | eqalpha/keydb:alpine | the same as redis, with `DATABASE_TYPE=keydb` and `keydb-cli`. The security tests run with 4 server threads and also cover the commands that only KeyDB has |
 | dragonfly | docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1 | the same as redis, with `DATABASE_TYPE=dragonfly` and the `redis-cli` of the redis image |
 | clickhouse | clickhouse/clickhouse-server:latest-alpine | Hello routing and rewrite, query, pooled route, large result, unknown deployment |
+| sqlserver (opt-in) | mcr.microsoft.com/mssql/server:2022-latest | login routing and rewrite, encryption on both sides, pooled route, host name route, MARS, large result, server errors, `BACKEND_TLS_CA_FILE`, strict passthrough, [security tests](#security-tests) |
 | mongodb | mongo:8 | SNI passthrough, pooled host, insert and read, unknown host refused, SNI terminate with a plain mongod |
 | neo4j | neo4j:5-community | login routing with cypher-shell over TLS and plaintext, pooled route on a second server, SNI passthrough, `neo4j://`, unknown deployment, large result, [security tests](#security-tests) |
 
 ```bash
-scripts/e2e.sh                                  # all sets
+scripts/e2e.sh                                  # all sets except the opt-in ones
+E2E_ONLY=sqlserver scripts/e2e.sh               # see the licence note below
 E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_DRAGONFLY_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`, `E2E_NEO4J_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_DRAGONFLY_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`, `E2E_NEO4J_IMAGE`, `E2E_MSSQL_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+
+**SQL Server licence.** The sqlserver set starts Microsoft's image with `ACCEPT_EULA=Y` and `MSSQL_PID=Developer`. By running it you accept [Microsoft's licence](https://go.microsoft.com/fwlink/?LinkId=746388) for the free Developer edition, which is for development and tests, not for production. That is why it runs only when you name it in `E2E_ONLY`. The image exists for amd64 only, and the two servers need about 4 GB of memory.
 
 ### Security tests
 
@@ -86,6 +90,8 @@ The redis, valkey, keydb and dragonfly sets also run `scripts/e2e_redis_security
 | D | Malformed, random, slow and too many connections, a server that dies, no password in the debug log |
 
 The neo4j set does the same with `scripts/e2e_neo4j_security.py`. It also tries every authentication scheme in several Bolt versions, a second login inside a session (LOGOFF and LOGON) as a user of the other server, repeated and forged user names, deeply nested logins and the ROUTE message. Checks that cannot run print SKIP with the reason.
+
+The sqlserver set runs `scripts/e2e_sqlserver_security.py`, which has the same groups.
 
 When you add a check, make sure that it can fail: break the proxy on purpose in a scratch copy and run the set with `E2E_BINARY`.
 

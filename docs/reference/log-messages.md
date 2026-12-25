@@ -33,6 +33,9 @@ Configuration errors are printed as `configuration error: …` on standard error
 | DEBUG | login read failed | Redis, ClickHouse or Neo4j login not routable |
 | DEBUG | bolt negotiation failed | Not a Bolt client (HTTP, WebSocket), or no Bolt version the proxy knows |
 | ERROR | forward login failed | The backend closed during the login, or does not support the Bolt version of the client. Fields `backend` (Neo4j), `error` |
+| DEBUG | login failed | SQL Server client went away, was too slow, or sent something else than PRELOGIN, TLS and LOGIN7 |
+| DEBUG | unsupported login | SQL Server login of a kind that is not supported. Field `error` |
+| ERROR | backend login failed | SQL Server was reached, but did not encrypt, had a refused certificate, did not answer or redirects clients. Fields `backend`, `error`. A wrong password is not logged |
 | DEBUG | tls handshake failed | Client TLS handshake with the proxy failed (often an untrusted certificate) |
 | DEBUG | sni route unavailable | Server name has no usable route; field `host`. The proxy then tries username routing or closes |
 | DEBUG | plaintext connection but protocol is routed by SNI only | Plaintext client on mongodb or tls |

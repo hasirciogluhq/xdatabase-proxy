@@ -27,7 +27,7 @@ src/certstore.rs stores certificates in a file, a Kubernetes Secret or memory.
 src/health.rs serves health and ready. src/logging.rs writes the JSON logs.
 tests holds integration tests: handlers over real sockets (postgres.rs, mysql.rs, sqlserver.rs, gateway.rs, bolt.rs) and the real binary (binary.rs).
 kubernetes holds Kustomize bases: base, production/nodeport, production/daemonset-hostport, development, test.
-scripts holds dev-run.sh, local-deploy.sh and e2e.sh (real databases in Docker, queried with their own CLIs). e2e.sh runs e2e_redis_security.py, e2e_mysql_security.py, e2e_neo4j_security.py and e2e_sqlserver_security.py, which attack Redis-compatible servers, MySQL and MariaDB, Neo4j and SQL Server through the proxy (Python standard library only).
+scripts holds dev-run.sh, local-deploy.sh, e2e-kind.sh (the manifests in a kind cluster) and e2e.sh (real databases in Docker, queried with their own CLIs). e2e.sh runs e2e_redis_security.py, e2e_mysql_security.py, e2e_neo4j_security.py and e2e_sqlserver_security.py, which attack Redis-compatible servers, MySQL and MariaDB, Neo4j and SQL Server through the proxy (Python standard library only).
 docs is the documentation site, built with Jekyll and just-the-docs.
 static/images holds banners and a screenshot.
 .github/workflows holds ci.yaml, release-please.yaml, publish.yaml and pages.yaml.
@@ -64,6 +64,7 @@ Static checks: cargo clippy --all-targets -- -D warnings
 Model checking of the parsers: cargo kani (install: cargo install --locked kani-verifier, then cargo kani setup)
 Run locally: scripts/dev-run.sh
 End-to-end tests with real databases in Docker: scripts/e2e.sh (E2E_ONLY selects postgres, mysql, mariadb, tidb, redis, valkey, keydb, dragonfly, clickhouse, mongodb, neo4j and the opt-in set sqlserver, which accepts Microsoft's licence for the Developer edition; see docs/development.md for image variables)
+End-to-end test in a kind cluster: E2E_BINARY=path/to/static/binary scripts/e2e-kind.sh
 Render a manifest variant: kubectl kustomize kubernetes/production/nodeport
 Vulnerability scan: cargo audit
 
@@ -85,14 +86,14 @@ MySQL: the server speaks first, so the proxy greets with its own random nonce, d
 
 Last dot separated part of the user is the deployment, unless it is the word pool, then the part before it is. The proxy sends the plain user to the backend.
 PostgreSQL: if database is empty or equals the full login, the backend gets postgres.
-Kubernetes Services are routable only with labels xdatabase-proxy-enabled true, xdatabase-proxy-database-type equal to DATABASE_TYPE and xdatabase-proxy-deployment-id. Label xdatabase-proxy-pooled defaults to false. Several Services on one route: lowest namespace/name wins and one warning is logged. A destination-port label matching no port is an error.
+Kubernetes Services are routable only with labels xdatabase-proxy-enabled true, xdatabase-proxy-database-type equal to DATABASE_TYPE and xdatabase-proxy-deployment-id. Label xdatabase-proxy-pooled defaults to false. Several Services on one route: lowest namespace/name wins and one warning is logged; with DUPLICATE_ROUTES=reject the route is refused. A destination-port label matching no port is an error.
 The proxy never overwrites a certificate it did not create.
-Shutdown drains for 25 seconds. Pod grace period must stay longer.
+Sessions get 25 seconds after SIGTERM. In a pod new clients are accepted for the first 5 of them (SHUTDOWN_DELAY_SECONDS), because Kubernetes moves the traffic late. Pod grace period must stay longer than 25 seconds.
 Configuration is environment variables only. Removed variables are listed in docs/configuration.md.
 
 TESTING
 
-Every behaviour change needs a test. Handler tests use real local sockets and a fake backend. Property tests use proptest, with derive(Arbitrary) for structured input. Kani proofs live in the module they prove, behind cfg(kani). Discovery tests use a fake API server in process. Do not add tests that need external services to cargo test. Real database tests live in scripts/e2e.sh and run in the e2e matrix job of ci.yaml. Add a check there when routing behaviour changes. Use the latest major versions of GitHub Actions.
+Every behaviour change needs a test. Handler tests use real local sockets and a fake backend. Property tests use proptest, with derive(Arbitrary) for structured input. Kani proofs live in the module they prove, behind cfg(kani). Discovery tests use a fake API server in process. Do not add tests that need external services to cargo test. Real database tests live in scripts/e2e.sh and run in the e2e matrix job of ci.yaml. Add a check there when routing behaviour changes, and in scripts/e2e-kind.sh when Kubernetes behaviour changes. Use the latest major versions of GitHub Actions.
 
 WORKFLOW RULES FOR EVERY CHANGE
 

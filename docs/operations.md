@@ -30,12 +30,12 @@ If any step fails the process exits with `fatal` in the log, and the orchestrato
 
 On SIGTERM or SIGINT:
 
-1. The listener closes at once; new connections are refused.
-2. Running sessions get 25 seconds to finish.
+1. In a Kubernetes pod new clients are still accepted for 5 seconds (`stopping, still accepting connections`), because load balancers and kube-proxy learn a little later that the pod stops. `SHUTDOWN_DELAY_SECONDS` changes this; outside Kubernetes the default is 0.
+2. The listener closes; new connections are refused. Sessions that are still running have until 25 seconds after the signal to finish.
 3. Remaining sessions are closed (`shutdown timeout, closing remaining connections`).
 4. `/ready` turns to 503, the health server stops, `stopped` is logged.
 
-`/ready` keeps answering 200 during the drain, so take the instance out of rotation by the listener closing (Kubernetes removes the endpoint when the pod starts terminating anyway). Keep the termination grace period above 25 seconds; the manifests use 40.
+`/ready` keeps answering 200 until the end. Kubernetes removes the endpoint of a terminating pod by itself, and sends clients to it only while a node has no other pod left. If your own load balancer needs longer than 5 seconds to notice the closed port, raise the delay. Keep the termination grace period above 25 seconds; the manifests use 40.
 
 ## Logs
 
@@ -68,7 +68,7 @@ There is no metrics endpoint. Useful signals:
 
 ## Upgrades
 
-- Deployment: rolling update with `maxUnavailable: 0`. Sessions on old pods continue for up to 25 seconds after the pod is told to stop, then are closed. Clients reconnect.
+- Deployment: rolling update with `maxUnavailable: 0`. Old pods accept clients until Kubernetes has moved the traffic, so no new connection is lost. Sessions on old pods continue for up to 25 seconds after the pod is told to stop, then are closed. Clients reconnect.
 - DaemonSet: one node at a time.
 - A new version only needs the new image. Read [Upgrading](upgrading.md) for behaviour changes.
 - Long sessions (replication, LISTEN, long analytical queries) are cut at the drain deadline. Schedule upgrades accordingly.

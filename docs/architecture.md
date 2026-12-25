@@ -91,7 +91,7 @@ Errors before step 7 reach the client as an ErrorResponse with severity FATAL an
 
 ## Service discovery
 
-`discovery::Kubernetes` runs one watcher for Services, filtered server side by the label selector `xdatabase-proxy-enabled=true,xdatabase-proxy-database-type=<type>` and optionally by namespace. An index keyed by deployment and pooled flag gives constant time lookup. A lookup filters candidates by the routing label, already sorted by `namespace/name`, warns once per distinct candidate set when more than one remains, and picks the destination port. Watch, relist and reconnect come from kube; during a relist the old index stays in use. `Kubernetes::watch` waits for the first complete list, so the proxy is never ready with an empty table.
+`discovery::Kubernetes` runs one watcher for Services, filtered server side by the label selector `xdatabase-proxy-enabled=true,xdatabase-proxy-database-type=<type>` and optionally by namespace. An index keyed by deployment and pooled flag gives constant time lookup. A lookup filters candidates by the routing label, already sorted by `namespace/name`, warns once per distinct candidate set when more than one remains (or fails with `DUPLICATE_ROUTES=reject`), and picks the destination port. Watch, relist and reconnect come from kube; during a relist the old index stays in use. `Kubernetes::watch` waits for the first complete list, so the proxy is never ready with an empty table.
 
 ## Certificates
 
@@ -99,4 +99,4 @@ Errors before step 7 reach the client as an ErrorResponse with severity FATAL an
 
 ## Shutdown
 
-On SIGTERM or SIGINT the listener closes, running sessions get 25 seconds, the remainder are closed, readiness turns off and the process exits. Keep `terminationGracePeriodSeconds` above 25 (the manifests use 40).
+On SIGTERM or SIGINT the proxy still accepts clients for `SHUTDOWN_DELAY_SECONDS` (5 in a pod, else 0), then the listener closes. Sessions have until 25 seconds after the signal, the remainder are closed, readiness turns off and the process exits. Keep `terminationGracePeriodSeconds` above 25 (the manifests use 40).

@@ -145,3 +145,28 @@ fn sigterm_drains_running_sessions() {
     assert!(log.contains(r#""msg":"session started""#) && log.contains(r#""deployment":"db1""#), "{log}");
     assert!(!log.contains("secret"), "password logged: {log}");
 }
+
+/// Clients that a load balancer still sends after SIGTERM are served.
+#[test]
+fn sigterm_accepts_connections_during_the_delay() {
+    let backend = TcpListener::bind("127.0.0.1:0").unwrap();
+    let spec = format!("db1={}", backend.local_addr().unwrap());
+    let vars = [("STATIC_BACKENDS", &*spec), ("DATABASE_TYPE", "redis"), ("TLS_ENABLED", "false")];
+    let proxy = Proxy::start(&[&vars[..], &[("SHUTDOWN_DELAY_SECONDS", "2")]].concat());
+    proxy.terminate();
+    let stopping = Instant::now();
+    std::thread::sleep(Duration::from_millis(500));
+
+    let mut client = proxy.connect();
+    client.write_all(b"*3\r\n$4\r\nAUTH\r\n$9\r\nalice.db1\r\n$1\r\nx\r\n").unwrap();
+    let (mut session, _) = backend.accept().unwrap();
+    session.write_all(b"+OK\r\n").unwrap();
+    let mut answer = [0; 5];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"+OK\r\n");
+    drop((client, session));
+
+    let (ok, log) = proxy.finish();
+    assert!(ok && stopping.elapsed() >= Duration::from_secs(2));
+    assert!(log.contains(r#""msg":"stopping, still accepting connections""#), "{log}");
+}

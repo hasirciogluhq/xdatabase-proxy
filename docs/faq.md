@@ -36,7 +36,7 @@ With SNI passthrough, for SQL Server, and for MySQL and MariaDB when the client 
 PostgreSQL sends cancellation on a new connection that carries only a process id and secret, no user, so it cannot be routed. Use `statement_timeout` or `pg_cancel_backend()`. Ctrl+C in MySQL clients does not work either, see [MySQL limits](databases/mysql.md#limits).
 
 **Two Services have the same deployment id. Which wins?**
-Among those allowed for the client's strategy and pooled flag, the lowest `namespace/name`. A warning names all candidates.
+Among those allowed for the client's strategy and pooled flag, the lowest `namespace/name`. A warning names all candidates. Set `DUPLICATE_ROUTES=reject` to refuse the connection instead.
 
 **Do I need to restart the proxy when Services change?**
 No for Kubernetes discovery; changes apply within a second. Yes for `STATIC_BACKENDS`.

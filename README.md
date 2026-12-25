@@ -105,7 +105,7 @@ Label a Service and it becomes routable:
 | `xdatabase-proxy-destination-port: <port or name>` | optional, defaults to the first port; a value matching no port is an error |
 | `xdatabase-proxy-routing: username \| sni \| all` | optional, which strategies may reach the Service; default depends on the database type |
 
-If several Services share a route, the one with the lowest `namespace/name` wins and the proxy logs one warning naming every candidate.
+If several Services share a route, the one with the lowest `namespace/name` wins and the proxy logs one warning naming every candidate. With `DUPLICATE_ROUTES=reject` such a route is refused instead, so nobody can take over the clients of another Service. Recommended for shared clusters.
 
 ## Configuration
 
@@ -118,10 +118,12 @@ If several Services share a route, the one with the lowest `namespace/name` wins
 | `DEBUG` | `false` | Debug logging |
 | `MAX_CONNECTIONS` | `10000` | Concurrent client limit (`0` = unlimited) |
 | `DIAL_TIMEOUT_SECONDS` | `5` | Backend resolve + dial timeout |
+| `SHUTDOWN_DELAY_SECONDS` | `5` in a pod, else `0` | Still accept clients this long after SIGTERM (at most 20) |
 | `DISCOVERY_MODE` | auto | `static` if `STATIC_BACKENDS` is set, else `kubernetes` |
 | `STATIC_BACKENDS` | – | `deployment[.pool]=host:port,…` |
 | `WATCH_NAMESPACE` | all | Restrict discovery to one namespace (then a Role is enough) |
 | `CLUSTER_DOMAIN` | `cluster.local` | Used to build service DNS names |
+| `DUPLICATE_ROUTES` | `first` | Several Services on one route: `first` uses the first by `namespace/name`, `reject` refuses the connection |
 | `KUBECONFIG`, `KUBE_CONTEXT` | – | Kubernetes access outside a pod |
 | `NAMESPACE` | pod namespace | Namespace of the TLS secret |
 | `TLS_ENABLED` | `true` | Offer TLS to clients; forced off for `mongodb`/`tls` in passthrough mode |
@@ -138,7 +140,7 @@ Certificates are re-checked every 6 hours and hot-swapped, so cert-manager rotat
 
 - Startup packets are size-limited (10 kB), startup has a 10 s deadline, negotiation attempts are capped (no recursion).
 - MySQL/Redis/ClickHouse/Neo4j/SQL Server logins and TLS ClientHellos are read with fixed size limits and a 10 s deadline.
-- Connection cap, graceful shutdown: on SIGTERM the listener closes and sessions get 25 s to finish.
+- Connection cap, graceful shutdown: after SIGTERM a pod still accepts clients for 5 s, so rolling updates lose no connection, and sessions get 25 s to finish.
 - Startup parameters and passwords are never logged.
 - Memory-safe Rust, `unsafe` is forbidden in this crate. The parsers of untrusted bytes are property tested with proptest and model checked with [Kani](https://github.com/model-checking/kani).
 - `cargo audit` and Trivy in CI, Dependabot for crates, actions and base image.

@@ -49,7 +49,8 @@ Configuration errors are printed as `configuration error: …` on standard error
 | --- | --- | --- |
 | WARN | connection limit reached, rejecting | `MAX_CONNECTIONS` reached. Field `remote` |
 | WARN | accept failed, retrying | Temporary accept error, for example out of file descriptors. Field `delay` |
-| WARN | shutdown timeout, closing remaining connections | Sessions still open after 25 s of drain |
+| INFO | stopping, still accepting connections | SIGTERM received, the listener closes after the delay. Field `seconds`. Since 2.6.0 |
+| WARN | shutdown timeout, closing remaining connections | Sessions still open 25 s after the signal to stop |
 | ERROR | session failed | A session ended with an internal error; others are not affected. Please report it. Since 2.3.0 |
 | WARN | health accept failed, retrying | Temporary accept error on the health port. Since 2.3.0 |
 
@@ -57,7 +58,7 @@ Configuration errors are printed as `configuration error: …` on standard error
 
 | Level | msg | Meaning |
 | --- | --- | --- |
-| WARN | several services match one route, using the first by namespace/name; … | Ambiguous route; fields `chosen`, `candidates`. Logged once per candidate set. Since 2.2.0 |
+| WARN | several services match one route, using the first by namespace/name; … | Ambiguous route; fields `chosen`, `candidates`. Logged once per candidate set. With `DUPLICATE_ROUTES=reject` the connection fails with `resolve failed` instead. Since 2.2.0 |
 | WARN | service watch failed, retrying | The API server is unreachable or refused the watch. Known routes keep working. Since 2.3.0 |
 | INFO | generating self-signed certificate | Field `renewal` is true when an expiring own certificate is replaced |
 | WARN | storing certificate failed, reloading | Another replica won the race, or the file or Secret is not writable |

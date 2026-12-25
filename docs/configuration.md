@@ -22,6 +22,7 @@ All settings are environment variables; there are no configuration files and no 
 | HEALTH_SERVER_PORT | 8080 | HTTP port for `/health` and `/ready`. Also used by `-healthcheck` |
 | MAX_CONNECTIONS | 10000 | Concurrent client connections. Further connections are closed at once. `0` means unlimited |
 | DIAL_TIMEOUT_SECONDS | 5 | Time allowed for resolving and dialling the backend |
+| SHUTDOWN_DELAY_SECONDS | 5 in a Kubernetes pod, else 0 | How long new clients are still accepted after SIGTERM, at most 20. See [Shutdown](operations.md#shutdown) |
 | DEBUG | false | Debug level logs: session starts, startup and handshake failures, unusable SNI routes |
 
 ## Discovery
@@ -32,6 +33,7 @@ All settings are environment variables; there are no configuration files and no 
 | STATIC_BACKENDS | empty | `deployment=host:port` pairs separated by commas. Add `.pool` to the key for pooled routes. See [Service discovery](service-discovery.md#static) |
 | WATCH_NAMESPACE | all namespaces | Limit Service discovery to one namespace (a Role is then enough) |
 | CLUSTER_DOMAIN | cluster.local | Suffix for Service DNS names |
+| DUPLICATE_ROUTES | first | What happens when several Services claim one route. `first`: the first by `namespace/name` is used and a warning logged. `reject`: the connection is refused. Kubernetes discovery only. See [Security](security.md#who-can-route-traffic) |
 | KUBECONFIG | empty | Path to a kubeconfig. Empty means in-cluster service account |
 | KUBE_CONTEXT | empty | Context inside the kubeconfig. Empty means its current context |
 | NAMESPACE | pod namespace | Namespace holding the TLS Secret. Read in order: `NAMESPACE`, `POD_NAMESPACE`, the service account namespace file, then `default` |
@@ -52,10 +54,11 @@ See [TLS](tls.md).
 
 ## Validation rules
 
-- `DATABASE_TYPE`, `SNI_TLS_MODE`, `DISCOVERY_MODE` and `TLS_MODE` must have a known value.
+- `DATABASE_TYPE`, `SNI_TLS_MODE`, `DISCOVERY_MODE`, `DUPLICATE_ROUTES` and `TLS_MODE` must have a known value.
 - `SNI_TLS_MODE=terminate` needs `TLS_ENABLED=true` and is rejected for postgresql, mysql, mariadb and tidb, which always terminate TLS, and for sqlserver, whose backends need TLS.
 - sqlserver needs `TLS_ENABLED=true`. `BACKEND_TLS_CA_FILE` is rejected for every type except mysql, mariadb, tidb and sqlserver.
 - With TLS enabled, file mode needs both `TLS_CERT_FILE` and `TLS_KEY_FILE`, and kubernetes mode needs `TLS_SECRET_NAME`.
+- `DUPLICATE_ROUTES=reject` is rejected with static discovery, and `SHUTDOWN_DELAY_SECONDS` above 20 always.
 - A malformed `STATIC_BACKENDS` entry stops startup.
 - Kubernetes API access is needed when discovery is kubernetes or TLS is enabled in kubernetes mode. Outside a pod set `KUBECONFIG`, otherwise startup fails with `kubernetes client: … (outside a pod set KUBECONFIG)`.
 

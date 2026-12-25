@@ -41,7 +41,7 @@ The Rust version is set in `rust-toolchain.toml`; rustup installs it on first us
 | --- | --- | --- |
 | Unit | `mod tests` in each module | Configuration rules, login and host parsing, protocol parsing, certificate generation and renewal, connection limit, drain and accept errors, Service index, routing labels, ambiguity warning, the watcher against a fake API server, log format, probes |
 | Property ([proptest](https://github.com/proptest-rs/proptest)) | next to the unit tests | Parsers never panic and survive a round trip, fragmentation of the input does not matter, reads are bounded, the Service index equals one built from scratch after any changes. Structured input uses `#[derive(Arbitrary)]` |
-| Integration | `tests/` | All handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM drain |
+| Integration | `tests/` | All handlers over real sockets with fake backends: every routing path, TLS negotiation, error replies, large transfers. The binary: configuration errors, health check, SIGTERM delay and drain |
 
 [Kani](https://github.com/model-checking/kani) proves for all inputs up to a bounded length that the parsers do not panic, overflow or read out of bounds. Proofs are the `#[kani::proof]` functions next to the parsers:
 
@@ -98,6 +98,17 @@ The sqlserver set runs `scripts/e2e_sqlserver_security.py`, which has the same g
 
 When you add a check, make sure that it can fail: break the proxy on purpose in a scratch copy and run the set with `E2E_BINARY`.
 
+## End-to-end test in Kubernetes
+
+`scripts/e2e-kind.sh` creates a [kind](https://kind.sigs.k8s.io) cluster with three nodes, deploys both production variants with your binary and checks them with real PostgreSQL servers: routing through the NodePort and the host port, Services that are added, renamed and deleted, the permissions of the service account, a stolen deployment id with both values of `DUPLICATE_ROUTES`, two rolling updates under load without a lost connection, and an outage of the API server. It needs Linux, Docker, kind, kubectl and Python 3, and deletes the cluster at the end.
+
+```bash
+cargo zigbuild --release --target x86_64-unknown-linux-musl
+E2E_BINARY=target/x86_64-unknown-linux-musl/release/xdatabase-proxy scripts/e2e-kind.sh
+```
+
+`KEEP_CLUSTER=1` keeps the cluster `xdatabase-proxy-e2e` for the next run, `E2E_KIND_IMAGE` selects the Kubernetes version.
+
 ## CI
 
 `ci.yaml` runs on pushes to main and on pull requests to main, and is called by `publish.yaml` for releases. Jobs run in parallel:
@@ -108,6 +119,7 @@ When you add a check, make sure that it can fail: break the proxy on purpose in 
 | kani | Proofs for the parsers |
 | audit | `cargo audit` |
 | manifests | Kustomize rendering of the production variants |
+| kubernetes | `scripts/e2e-kind.sh` |
 | binaries | Static linux/amd64 and linux/arm64 binaries, used by the next two jobs and by `publish.yaml` |
 | image | Binary packaged with `--build-arg SRC=prebuilt`, Trivy scan |
 | e2e | `scripts/e2e.sh`, one job per database |

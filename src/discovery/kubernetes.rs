@@ -114,14 +114,17 @@ pub struct Kubernetes {
     cluster_domain: String,
     /// Strategies allowed for Services without the routing label.
     defaults: &'static [Strategy],
+    /// Refuse a route that several Services claim, so that nobody can take over
+    /// the clients of another Service by using its deployment id.
+    reject_duplicates: bool,
     /// Ambiguous routes already reported, so the warning is logged once per
     /// distinct set of candidates instead of once per connection.
     warned: Mutex<HashSet<String>>,
 }
 
 impl Kubernetes {
-    fn new(cluster_domain: String, defaults: &'static [Strategy]) -> Self {
-        Self { index: RwLock::default(), cluster_domain, defaults, warned: Mutex::default() }
+    fn new(cluster_domain: String, defaults: &'static [Strategy], reject_duplicates: bool) -> Self {
+        Self { index: RwLock::default(), cluster_domain, defaults, reject_duplicates, warned: Mutex::default() }
     }
 
     /// Starts watching and waits for the first complete list, so the proxy is
@@ -132,13 +135,14 @@ impl Kubernetes {
         database_type: &str,
         cluster_domain: String,
         defaults: &'static [Strategy],
+        reject_duplicates: bool,
     ) -> Result<Arc<Self>> {
         let api: Api<Service> = match namespace {
             Some(ns) => Api::namespaced(client, ns),
             None => Api::all(client),
         };
         let selector = format!("{ENABLED}=true,{DATABASE_TYPE}={database_type}");
-        let resolver = Arc::new(Self::new(cluster_domain, defaults));
+        let resolver = Arc::new(Self::new(cluster_domain, defaults, reject_duplicates));
         let (synced, first_sync) = oneshot::channel();
         tokio::spawn(resolver.clone().follow(api, selector, synced));
         first_sync.await.context("service watch failed to sync")?;
@@ -199,8 +203,11 @@ impl Resolver for Kubernetes {
             bail!("deployment {:?} is not routable via {via} (label {ROUTING})", key.deployment);
         };
         if allowed.len() > 1 {
-            let ids: Vec<_> = allowed.iter().map(|(id, _)| id.as_str()).collect();
-            self.warn_ambiguous(key, via, chosen, ids.join(","));
+            let ids = allowed.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>().join(",");
+            if self.reject_duplicates {
+                bail!("several services match deployment {:?} (pooled={}): {ids}", key.deployment, key.pooled);
+            }
+            self.warn_ambiguous(key, via, chosen, ids);
         }
         match &endpoint.port {
             Ok(port) => Ok(format!("{}.{}.svc.{}:{port}", endpoint.name, endpoint.namespace, self.cluster_domain)),
@@ -241,7 +248,7 @@ mod tests {
     }
 
     fn resolver(services: &[Service]) -> Kubernetes {
-        let k = Kubernetes::new("cluster.local".into(), &[Strategy::Username]);
+        let k = Kubernetes::new("cluster.local".into(), &[Strategy::Username], false);
         for s in services {
             k.index.write().unwrap().apply(s, k.defaults);
         }
@@ -326,6 +333,30 @@ mod tests {
         assert_eq!(lines[0]["candidates"], "ns/db-prod-pgbouncer,ns/db-prod-postgres");
     }
 
+    #[test]
+    fn duplicates_can_be_rejected() {
+        let mut thief = service("a", "orders", &[]);
+        thief.metadata.namespace = Some("aaa".into());
+        let mut k = resolver(&[
+            service("orders", "orders", &[]),
+            service("pooler", "orders", &[(POOLED, "true")]),
+            service("by-name", "orders", &[(ROUTING, "sni")]),
+        ]);
+        k.reject_duplicates = true;
+        let owner = "orders.ns.svc.cluster.local:9187";
+        // Another pooled flag or strategy is another route.
+        assert_eq!(k.resolve(&direct("orders"), Strategy::Username).unwrap(), owner);
+
+        k.index.write().unwrap().apply(&thief, k.defaults);
+        let err = k.resolve(&direct("orders"), Strategy::Username).unwrap_err().to_string();
+        assert!(err.contains("aaa/a,ns/orders"), "{err}");
+        assert!(k.resolve(&pooled("orders"), Strategy::Username).is_ok());
+        assert!(k.resolve(&direct("orders"), Strategy::Sni).is_ok());
+
+        k.index.write().unwrap().delete(&thief);
+        assert_eq!(k.resolve(&direct("orders"), Strategy::Username).unwrap(), owner);
+    }
+
     #[derive(Clone, Debug, Arbitrary)]
     struct Change {
         #[proptest(regex = "[ab]")]
@@ -392,7 +423,7 @@ mod tests {
                 async move { Ok::<_, Infallible>(Response::new(body)) }
             });
         let client = Client::new(api_server, "default");
-        let k = Kubernetes::watch(client, None, "postgresql", "cluster.local".into(), &[Strategy::Username]);
+        let k = Kubernetes::watch(client, None, "postgresql", "cluster.local".into(), &[Strategy::Username], false);
         let k = tokio::time::timeout(Duration::from_secs(5), k).await.unwrap().unwrap();
         assert_eq!(k.resolve(&direct("db1"), Strategy::Username).unwrap(), "a.ns.svc.cluster.local:9187");
 

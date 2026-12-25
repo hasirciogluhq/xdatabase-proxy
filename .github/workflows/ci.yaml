@@ -112,6 +112,18 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivy:/root/.cache/trivy" \
             aquasec/trivy:latest image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 xdatabase-proxy:ci
 
+  # The production manifests in a kind cluster (see scripts/e2e-kind.sh).
+  kubernetes:
+    needs: binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-amd64
+          path: bin
+      - run: E2E_BINARY=bin/xdatabase-proxy scripts/e2e-kind.sh
+
   # Real databases in Docker, queried with their own CLIs through the proxy (see scripts/e2e.sh).
   e2e:
     needs: binaries

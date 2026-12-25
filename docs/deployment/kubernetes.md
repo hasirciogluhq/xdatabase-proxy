@@ -18,7 +18,7 @@ Straight from GitHub, pinned to a release:
 
 <!-- x-release-please-start-version -->
 ```bash
-kubectl apply -k "github.com/hasirciogluhq/xdatabase-proxy/kubernetes/production/nodeport?ref=v2.4.0"
+kubectl apply -k "github.com/hasirciogluhq/xdatabase-proxy/kubernetes/production/nodeport?ref=v2.5.0"
 ```
 <!-- x-release-please-end -->
 
@@ -65,10 +65,10 @@ Create your own kustomization that references a variant and patches it:
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - github.com/hasirciogluhq/xdatabase-proxy/kubernetes/production/nodeport?ref=v2.4.0
+  - github.com/hasirciogluhq/xdatabase-proxy/kubernetes/production/nodeport?ref=v2.5.0
 images:
   - name: ghcr.io/hasirciogluhq/xdatabase-proxy
-    newTag: 2.4.0              # image tags have no "v"
+    newTag: 2.5.0              # image tags have no "v"
 patches:
   - target: { kind: Deployment, name: xdatabase-proxy }
     patch: |

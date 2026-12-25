@@ -1,6 +1,6 @@
 [package]
 name = "xdatabase-proxy"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2024"
 rust-version = "1.97"
 description = "Database connection router for PostgreSQL, MySQL, MariaDB, Redis, ClickHouse, Neo4j, SQL Server, MongoDB and any TLS-first protocol"

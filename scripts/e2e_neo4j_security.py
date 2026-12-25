@@ -136,6 +136,7 @@ class Conn:
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
         if tls or sni:
             context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE  # the proxy has a throw-away self-signed certificate
             self.sock = context.wrap_socket(self.sock, server_hostname=sni)
@@ -247,6 +248,7 @@ def client_hello():
     out = ssl.MemoryBIO()
     try:
         context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.wrap_bio(ssl.MemoryBIO(), out, server_hostname="nope.neo4j.example.com").do_handshake()
     except ssl.SSLWantReadError:
         pass

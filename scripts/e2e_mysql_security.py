@@ -42,10 +42,10 @@ leaks = []  # errors that name a server (its container name starts with "sec-")
 def check(name, ok, detail=""):
     global failed
     if ok:
-        print(f"  PASS  {name}", flush=True)
+        print(f"  PASS  {name}\n", end="", flush=True)  # one write, because threads print too
     else:
         failed += 1
-        print(f"  FAIL  {name}: {str(detail)[:400]}", flush=True)
+        print(f"  FAIL  {name}: {str(detail)[:400]}\n", end="", flush=True)
 
 
 def packet(seq, payload):

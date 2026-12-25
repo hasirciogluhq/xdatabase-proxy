@@ -1,6 +1,7 @@
 //! XDatabase Proxy: routes database connections to a backend chosen from the
 //! login (`user.deployment[.pool]`) or the TLS server name.
 
+pub mod bolt;
 pub mod certstore;
 pub mod config;
 pub mod discovery;

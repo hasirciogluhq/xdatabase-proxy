@@ -105,6 +105,7 @@ async fn run(config: Config) -> Result<()> {
         }
         DatabaseType::Redis => Some(Login::Redis),
         DatabaseType::Clickhouse => Some(Login::Clickhouse),
+        DatabaseType::Neo4j => Some(Login::Neo4j),
         DatabaseType::Mongodb | DatabaseType::Tls => None,
     };
     let handler = gateway::Handler { resolver, login, tls, terminate_sni: config.sni_terminate, dial_timeout };

@@ -7,7 +7,7 @@ nav_order: 12
 
 ## Threat model
 
-The proxy sits on a network edge and talks to unauthenticated clients before any login. Everything a client sends before the backend is chosen is treated as hostile. The proxy does not authenticate users; it forwards the authentication exchange to the backend. It sees passwords only where the protocol sends them in the first message (Redis AUTH, ClickHouse Hello, SQL Server LOGIN7) and forwards them without logging. With SNI passthrough it never sees decrypted data at all.
+The proxy sits on a network edge and talks to unauthenticated clients before any login. Everything a client sends before the backend is chosen is treated as hostile. The proxy does not authenticate users; it forwards the authentication exchange to the backend. It sees passwords only where the protocol sends them in the first message (Redis AUTH, ClickHouse Hello, Neo4j LOGON, SQL Server LOGIN7) and forwards them without logging. With SNI passthrough it never sees decrypted data at all.
 
 ## Built-in protections
 
@@ -16,6 +16,7 @@ The proxy sits on a network edge and talks to unauthenticated clients before any
 | PostgreSQL startup | Packets over 10000 bytes rejected before allocation; at most four negotiation packets, no recursion |
 | Redis first command | At most 32 arguments and 4096 bytes in total; inline commands refused |
 | ClickHouse Hello | Strings at most 4096 bytes |
+| Neo4j HELLO and LOGON | At most 32 KiB each with framing, eight levels of nesting; a repeated user name (`principal`) is refused, so proxy and server cannot read different ones |
 | SQL Server login | PRELOGIN at most 4096 bytes and LOGIN7 at most 32 KiB, in at most 128 packets; the login is rebuilt, never patched. Plain text is not read after PRELOGIN, and a login only leaves over TLS |
 | TLS ClientHello | Peeked at most one TLS record (16 KiB plus header) |
 | Time | Startup, login or ClientHello must arrive within 10 seconds; backend resolve and dial bounded by `DIAL_TIMEOUT_SECONDS` |
@@ -25,7 +26,7 @@ The proxy sits on a network edge and talks to unauthenticated clients before any
 | Logs | Startup parameters, passwords and first messages are never logged |
 | TLS | Minimum TLS 1.2, AEAD ciphers with forward secrecy only; private keys of generated certificates written with mode 0600 |
 
-The crate forbids `unsafe` code. The parsers of the first message (PostgreSQL, Redis, ClickHouse, SQL Server, TLS record, login and host names) are model checked with Kani for bounded inputs and property tested with proptest: no input makes them panic, read out of bounds or accept more than the limits above.
+The crate forbids `unsafe` code. The parsers of the first message (PostgreSQL, Redis, ClickHouse, Neo4j, SQL Server, TLS record, login and host names) are model checked with Kani for bounded inputs and property tested with proptest: no input makes them panic, read out of bounds or accept more than the limits above.
 
 The end-to-end tests also attack real Redis, Valkey, KeyDB and Dragonfly servers through the proxy: wrong and missing logins, users who try to get more rights, routes that do not exist, malformed, slow and too many connections, and a search for passwords in the debug log. See [Development](development.md#security-tests).
 

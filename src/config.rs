@@ -13,6 +13,7 @@ pub enum DatabaseType {
     /// Username routing (the proxy terminates TLS if the client uses it) and SNI.
     Redis,
     Clickhouse,
+    Neo4j,
     /// Username routing with TLS on both sides; SNI for strict connections or logins without a deployment.
     Sqlserver,
     /// No username is available before authentication, so only SNI routes these.
@@ -31,10 +32,13 @@ impl DatabaseType {
             // Same here, with the label redis.
             "redis" | "valkey" | "keydb" | "dragonfly" => Self::Redis,
             "clickhouse" => Self::Clickhouse,
+            "neo4j" => Self::Neo4j,
             "sqlserver" | "mssql" => Self::Sqlserver,
             "mongodb" => Self::Mongodb,
             "tls" => Self::Tls,
-            _ => bail!("unsupported DATABASE_TYPE {s:?} (postgresql, mongodb, redis, clickhouse, sqlserver, tls)"),
+            _ => {
+                bail!("unsupported DATABASE_TYPE {s:?} (postgresql, mongodb, redis, clickhouse, neo4j, sqlserver, tls)")
+            }
         })
     }
 
@@ -44,6 +48,7 @@ impl DatabaseType {
             Self::Postgresql => "postgresql",
             Self::Redis => "redis",
             Self::Clickhouse => "clickhouse",
+            Self::Neo4j => "neo4j",
             Self::Sqlserver => "sqlserver",
             Self::Mongodb => "mongodb",
             Self::Tls => "tls",
@@ -56,7 +61,7 @@ impl DatabaseType {
     pub const fn default_routing(self) -> &'static [Strategy] {
         match self {
             Self::Postgresql => &[Strategy::Username],
-            Self::Redis | Self::Clickhouse | Self::Sqlserver => &[Strategy::Username, Strategy::Sni],
+            Self::Redis | Self::Clickhouse | Self::Neo4j | Self::Sqlserver => &[Strategy::Username, Strategy::Sni],
             Self::Mongodb | Self::Tls => &[Strategy::Sni],
         }
     }
@@ -307,6 +312,7 @@ mod tests {
             ("KeyDB", Redis, true),
             ("Dragonfly", Redis, true),
             ("clickhouse", Clickhouse, true),
+            ("Neo4j", Neo4j, true),
             ("sqlserver", Sqlserver, true),
             ("MSSQL", Sqlserver, true),
             ("tls", Tls, false),

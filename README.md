@@ -2,7 +2,7 @@
 
 ![xdatabase-proxy banner](static/images/banner-en.jpeg)
 
-A small database connection router written in Rust, for PostgreSQL (and compatibles), Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
+A small database connection router written in Rust, for PostgreSQL (and compatibles), Redis, Valkey, KeyDB, Dragonfly, ClickHouse, Neo4j, SQL Server, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
 
 ```
 postgresql://user.<deployment>[.pool]@proxy:5432/db
@@ -14,7 +14,7 @@ postgresql://user.<deployment>[.pool]@proxy:5432/db
 
 The proxy strips the routing suffix before forwarding, so the backend sees plain `user`. If `database` is empty or equals the full login (psql's default), it becomes `postgres`.
 
-Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in [docs/](docs)): [getting started](docs/getting-started.md), per-database guides for [PostgreSQL](docs/databases/postgresql.md), [Redis](docs/databases/redis.md), [ClickHouse](docs/databases/clickhouse.md), [SQL Server](docs/databases/sqlserver.md) and [MongoDB/TLS](docs/databases/mongodb.md), [configuration](docs/configuration.md), [upgrading](docs/upgrading.md).
+Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in [docs/](docs)): [getting started](docs/getting-started.md), per-database guides for [PostgreSQL](docs/databases/postgresql.md), [Redis](docs/databases/redis.md), [ClickHouse](docs/databases/clickhouse.md), [Neo4j](docs/databases/neo4j.md), [SQL Server](docs/databases/sqlserver.md) and [MongoDB/TLS](docs/databases/mongodb.md), [configuration](docs/configuration.md), [upgrading](docs/upgrading.md).
 
 ## Supported databases
 
@@ -27,19 +27,20 @@ Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in
 | KeyDB | `keydb` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real KeyDB 6.3 |
 | Dragonfly | `dragonfly` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real Dragonfly 2.2 |
 | ClickHouse (native protocol) | `clickhouse` | Login in the Hello packet, and/or TLS SNI passthrough | ✅ Supported, e2e-tested with real ClickHouse |
+| Neo4j (Bolt) | `neo4j` | Login `user.deployment[.pool]`, and/or TLS SNI passthrough | ✅ Supported, e2e-tested with real Neo4j 5 Community. Username routing needs a server that knows the client's Bolt version ([details](docs/databases/neo4j.md#bolt-versions)) |
 | SQL Server | `sqlserver` or `mssql` | Login `user.deployment[.pool]`, TLS on both sides of the proxy; "strict" connections by TLS SNI passthrough | ✅ Supported for SQL Server logins, e2e-tested with real SQL Server 2022 |
 | MongoDB, any TLS-first protocol | `mongodb`, `tls` | TLS SNI `deployment[.pool].your-domain`, passed through to the backend | ✅ Supported, e2e-tested with real MongoDB 8 (passthrough and terminate) |
 | MySQL / MariaDB | – | The server speaks first and the password scramble is bound to the backend | 📋 Planned, hardest |
 
 One proxy instance serves one `DATABASE_TYPE`. Which routing strategy (username or SNI) may reach a route is chosen by the cluster administrator with the Service label `xdatabase-proxy-routing: username | sni | all`; without it each type has a default. Details: [Routing strategies](docs/routing-strategies.md).
 
-**TLS handling:** PostgreSQL, and username routing for Redis and ClickHouse, terminate TLS at the proxy. SNI routes default to passthrough (the backend terminates TLS and the client sees the backend's certificate) and can terminate at the proxy with `SNI_TLS_MODE=terminate` (the backend may then be plain TCP).
+**TLS handling:** PostgreSQL, and username routing for Redis, ClickHouse and Neo4j, terminate TLS at the proxy. SNI routes default to passthrough (the backend terminates TLS and the client sees the backend's certificate) and can terminate at the proxy with `SNI_TLS_MODE=terminate` (the backend may then be plain TCP).
 
 **MongoDB limits:** routing needs the client to use TLS and send the server name (SNI); plaintext connections or clients without SNI are closed. Routing by username is not possible, because MongoDB sends the user only after the server answered `hello`. With passthrough the client must trust the backend's certificate (or use options like `tlsAllowInvalidCertificates` for a self-signed one); with `SNI_TLS_MODE=terminate` it sees the proxy's certificate.
 
 ## Roadmap & a promise
 
-As promised, XDatabase Proxy is no longer just a PostgreSQL router: Redis, ClickHouse, SQL Server, MongoDB and any TLS-first protocol are now in, along with SNI routing and TLS termination or passthrough.
+As promised, XDatabase Proxy is no longer just a PostgreSQL router: Redis, ClickHouse, Neo4j, SQL Server, MongoDB and any TLS-first protocol are now in, along with SNI routing and TLS termination or passthrough.
 
 And here is a new promise: if I make it, this will grow into a truly universal database proxy. Every top-tier database will get first-class support, and the goal is for it to become an indispensable tool for platforms.
 
@@ -51,13 +52,14 @@ Next up: MySQL / MariaDB (the hardest one, since the server speaks first and the
 | --- | --- |
 | PostgreSQL wire protocol | Small bounded reader for the startup phase only; everything after it is copied untouched |
 | Redis / ClickHouse login | Small bounded readers for the first `AUTH`/`HELLO` command and the native Hello packet |
+| Neo4j login | Bolt version agreed with both sides, small bounded reader for the `HELLO`/`LOGON` messages |
 | SQL Server login | Small bounded reader for PRELOGIN and LOGIN7, with TLS inside TDS packets |
 | SNI | ClientHello peeked with [`rustls`](https://github.com/rustls/rustls), then passed through or terminated |
 | Kubernetes | [`kube`](https://github.com/kube-rs/kube) watcher with a route index (no polling, O(1) lookup) |
 | Logging | `tracing` (JSON) |
 | TLS | `rustls` with `aws-lc-rs`, self-signed ECDSA P-256 generated on demand, TLS ≥ 1.2 |
 
-Written in Rust. `src/` holds one module per concern (`server`, `stream`, `postgres`, `sqlserver`, `gateway`, `protocol`, `route`, `discovery`, `tls`, `certstore`, `config`, `health`, `logging`), `tests/` the integration tests.
+Written in Rust. `src/` holds one module per concern (`server`, `stream`, `postgres`, `sqlserver`, `gateway`, `bolt`, `protocol`, `route`, `discovery`, `tls`, `certstore`, `config`, `health`, `logging`), `tests/` the integration tests.
 
 ## Deployment
 
@@ -96,7 +98,7 @@ Label a Service and it becomes routable:
 | Label | Meaning |
 | --- | --- |
 | `xdatabase-proxy-enabled: "true"` | opt in |
-| `xdatabase-proxy-database-type: postgresql` | protocol, must equal the proxy's `DATABASE_TYPE` (`postgresql`, `redis`, `clickhouse`, `sqlserver`, `mongodb`, `tls`) |
+| `xdatabase-proxy-database-type: postgresql` | protocol, must equal the proxy's `DATABASE_TYPE` (`postgresql`, `redis`, `clickhouse`, `neo4j`, `sqlserver`, `mongodb`, `tls`) |
 | `xdatabase-proxy-deployment-id: <id>` | routing key |
 | `xdatabase-proxy-pooled: "true"` | pooled endpoint (default `false`) |
 | `xdatabase-proxy-destination-port: <port or name>` | optional, defaults to the first port; a value matching no port is an error |
@@ -108,7 +110,7 @@ If several Services share a route, the one with the lowest `namespace/name` wins
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_TYPE` | `postgresql` | `postgresql` (or a compatible product name), `redis` (or `valkey`, `keydb`, `dragonfly`), `clickhouse`, `sqlserver`, `mongodb`, `tls` |
+| `DATABASE_TYPE` | `postgresql` | `postgresql` (or a compatible product name), `redis` (or `valkey`, `keydb`, `dragonfly`), `clickhouse`, `neo4j`, `sqlserver`, `mongodb`, `tls` |
 | `SNI_TLS_MODE` | `passthrough` | `passthrough` or `terminate` for SNI routes (not for `postgresql` and `sqlserver`); `terminate` needs `TLS_ENABLED=true` |
 | `PROXY_START_PORT` | `5432` | Listener port |
 | `HEALTH_SERVER_PORT` | `8080` | `/health` (liveness), `/ready` (readiness) |
@@ -134,7 +136,7 @@ Certificates are re-checked every 6 hours and hot-swapped, so cert-manager rotat
 ## Hardening
 
 - Startup packets are size-limited (10 kB), startup has a 10 s deadline, negotiation attempts are capped (no recursion).
-- Redis/ClickHouse/SQL Server logins and TLS ClientHellos are read with fixed size limits and a 10 s deadline.
+- Redis/ClickHouse/Neo4j/SQL Server logins and TLS ClientHellos are read with fixed size limits and a 10 s deadline.
 - Connection cap, graceful shutdown: on SIGTERM the listener closes and sessions get 25 s to finish.
 - Startup parameters and passwords are never logged.
 - Memory-safe Rust, `unsafe` is forbidden in this crate. The parsers of untrusted bytes are property tested with proptest and model checked with [Kani](https://github.com/model-checking/kani).
@@ -155,7 +157,7 @@ scripts/e2e.sh              # real databases in Docker
 scripts/local-deploy.sh     # build, load and deploy to a local cluster
 ```
 
-CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server and MongoDB.
+CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server, MongoDB and Neo4j.
 
 ## Releases
 

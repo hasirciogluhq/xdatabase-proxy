@@ -9,7 +9,7 @@ nav_order: 18
 
 ```
 src/main.rs                  wiring, signals, Kubernetes client, certificate refresh
-src/                         config, server, stream, postgres, sqlserver, gateway, protocol, route, discovery, tls, certstore, health, logging
+src/                         config, server, stream, postgres, sqlserver, gateway, bolt, protocol, route, discovery, tls, certstore, health, logging
 tests/                       integration tests: handlers over real sockets, the real binary
 kubernetes/                  base, production/nodeport, production/daemonset-hostport, development, test
 scripts/                     dev-run.sh, local-deploy.sh, e2e.sh
@@ -64,6 +64,7 @@ cargo kani
 | clickhouse | clickhouse/clickhouse-server:latest-alpine | Hello routing and rewrite, query, pooled route, large result, unknown deployment |
 | sqlserver (opt-in) | mcr.microsoft.com/mssql/server:2022-latest | login routing and rewrite, encryption on both sides, pooled route, host name route, MARS, large result, server errors, `BACKEND_TLS_CA_FILE`, strict passthrough, [security tests](#security-tests) |
 | mongodb | mongo:8 | SNI passthrough, pooled host, insert and read, unknown host refused, SNI terminate with a plain mongod |
+| neo4j | neo4j:5-community | login routing with cypher-shell over TLS and plaintext, pooled route on a second server, SNI passthrough, `neo4j://`, unknown deployment, large result, [security tests](#security-tests) |
 
 ```bash
 scripts/e2e.sh                                  # all sets except the opt-in ones
@@ -72,7 +73,7 @@ E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_DRAGONFLY_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`, `E2E_MSSQL_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_VALKEY_IMAGE`, `E2E_KEYDB_IMAGE`, `E2E_DRAGONFLY_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`, `E2E_NEO4J_IMAGE`, `E2E_MSSQL_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
 
 **SQL Server licence.** The sqlserver set starts Microsoft's image with `ACCEPT_EULA=Y` and `MSSQL_PID=Developer`. By running it you accept [Microsoft's licence](https://go.microsoft.com/fwlink/?LinkId=746388) for the free Developer edition, which is for development and tests, not for production. That is why it runs only when you name it in `E2E_ONLY`. The image exists for amd64 only, and the two servers need about 4 GB of memory.
 
@@ -87,6 +88,8 @@ The redis, valkey, keydb and dragonfly sets also run `scripts/e2e_redis_security
 | K | KeyDB only: its own commands (`KEYDB.CRON`, `EXPIREMEMBER`, …) are refused as on a direct connection, no job behind a failed login, many pipelining sessions on several server threads stay apart |
 | C | No wrong route: `.pool`, malformed and unknown deployments, server names, no backend name in the error |
 | D | Malformed, random, slow and too many connections, a server that dies, no password in the debug log |
+
+The neo4j set does the same with `scripts/e2e_neo4j_security.py`. It also tries every authentication scheme in several Bolt versions, a second login inside a session (LOGOFF and LOGON) as a user of the other server, repeated and forged user names, deeply nested logins and the ROUTE message. Checks that cannot run print SKIP with the reason.
 
 The sqlserver set runs `scripts/e2e_sqlserver_security.py`, which has the same groups.
 
@@ -155,4 +158,4 @@ fn user(&self) -> &[u8];
 fn encode_as(&self, user: &[u8]) -> Vec<u8>;             // the message for the backend
 ```
 
-Give it unit tests, a proptest and a Kani proof, then add it to `gateway::Login`. If the protocol needs its own negotiation, write a handler that implements `server::Handler` next to `postgres`. In both cases use `route::Resolver`, accept the new `DATABASE_TYPE` and its default strategies in `config`, add an integration test and an `e2e.sh` set, and document it under Databases and Configuration.
+Give it unit tests, a proptest and a Kani proof, then add it to `gateway::Login`. If the protocol needs its own negotiation, write a handler that implements `server::Handler` next to `postgres`, or a login phase like `bolt` that the gateway calls. In both cases use `route::Resolver`, accept the new `DATABASE_TYPE` and its default strategies in `config`, add an integration test and an `e2e.sh` set, and document it under Databases and Configuration.

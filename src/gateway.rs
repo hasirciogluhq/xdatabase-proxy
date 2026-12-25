@@ -17,9 +17,10 @@ use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
 use tracing::{Instrument, Span, debug, error, warn};
 
+use crate::bolt;
 use crate::protocol::clickhouse::Hello;
 use crate::protocol::redis::{Auth, error_reply};
-use crate::protocol::tls;
+use crate::protocol::{self, tls};
 use crate::route::{Key, Resolver, Strategy, parse_host, parse_login};
 use crate::server;
 use crate::stream::{Client, Peek, close, connection_span, dial, pipe, record_route};
@@ -27,12 +28,14 @@ use crate::tls::Terminator;
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
 const NO_BACKEND: &str = "no backend for this user; expected user.deployment[.pool]";
+const UNAVAILABLE: &str = "backend unavailable";
 
-/// A protocol whose first client message carries the username.
+/// A protocol whose login carries the username before the backend must be known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Login {
     Redis,
     Clickhouse,
+    Neo4j,
 }
 
 pub struct Handler {
@@ -84,43 +87,92 @@ impl Handler {
             };
         }
         match self.login {
-            Some(login) => self.by_username(login, client, deadline).await,
+            Some(Login::Redis) => self.by_username::<Auth>(client, deadline, error_reply).await,
+            // ClickHouse has no error the client would show here.
+            Some(Login::Clickhouse) => self.by_username::<Hello>(client, deadline, |_| Vec::new()).await,
+            Some(Login::Neo4j) => self.by_bolt_login(client, deadline).await,
             None => debug!("plaintext connection but protocol is routed by SNI only"),
         }
     }
 
-    async fn by_username(&self, login: Login, mut client: Client, deadline: Instant) {
-        let (key, first_message) = match by(deadline, login.read(&mut client)).await {
+    /// Routes by the first client message. `error` encodes the reason of a refusal.
+    async fn by_username<L: protocol::Login>(
+        &self,
+        mut client: Client,
+        deadline: Instant,
+        error: impl Fn(&str) -> Vec<u8>,
+    ) {
+        let login: L = match by(deadline, client.read_login()).await {
             Ok(login) => login,
             Err(err) => {
                 debug!(error = %err, "login read failed");
-                return login.refuse(client, &format!("unsupported first message: {err}")).await;
+                return refuse(client, &error(&format!("unsupported first message: {err}"))).await;
             }
         };
-        record_route(&Span::current(), &key, Strategy::Username);
-        if key.deployment.is_empty() {
-            return login.refuse(client, NO_BACKEND).await;
-        }
-        let addr = match self.resolver.resolve(&key, Strategy::Username) {
-            Ok(addr) => addr,
-            Err(err) => {
-                warn!(error = %err, "resolve failed");
-                return login.refuse(client, NO_BACKEND).await;
-            }
-        };
-        let mut backend = match dial(&addr, self.dial_timeout).await {
+        let (name, key) = parse_login(login.user());
+        let (addr, mut backend) = match self.backend(&key).await {
             Ok(backend) => backend,
-            Err(err) => {
-                error!(backend = addr, error = %err, "dial failed");
-                return login.refuse(client, "backend unavailable").await;
-            }
+            Err(msg) => return refuse(client, &error(msg)).await,
         };
-        if let Err(err) = by(deadline, backend.write_all(&first_message)).await {
+        if let Err(err) = by(deadline, backend.write_all(&login.encode_as(name))).await {
             error!(error = %err, "forward login failed");
             return close(&mut client).await;
         }
         debug!(backend = addr, "session started");
         pipe(client, backend).await;
+    }
+
+    /// Bolt agrees on a version before the login, so the proxy does that with both sides.
+    async fn by_bolt_login(&self, mut client: Client, deadline: Instant) {
+        let version = match by(deadline, bolt::negotiate(&mut client)).await {
+            Ok(version) => version,
+            Err(err) => {
+                debug!(error = %err, "bolt negotiation failed");
+                return close(&mut client).await;
+            }
+        };
+        let login = match by(deadline, bolt::Login::read(&mut client, version)).await {
+            Ok(login) => login,
+            Err(err) => {
+                debug!(error = %err, "login read failed");
+                return refuse(client, &bolt::invalid(version, &format!("unsupported login: {err}"))).await;
+            }
+        };
+        let (addr, mut backend) = match self.backend(&login.key).await {
+            Ok((addr, backend)) => (addr, Peek::new(backend)),
+            Err(NO_BACKEND) => return refuse(client, &bolt::unauthorized(version, NO_BACKEND)).await,
+            Err(msg) => return refuse(client, &bolt::unavailable(version, msg)).await,
+        };
+        if let Err(err) = by(deadline, login.forward(&mut backend)).await {
+            error!(backend = addr, error = %err, "forward login failed");
+            let error = match err.kind() {
+                // Trying again would not help.
+                io::ErrorKind::Unsupported => bolt::invalid(version, bolt::VERSION_MISMATCH),
+                _ => bolt::unavailable(version, UNAVAILABLE),
+            };
+            return refuse(client, &error).await;
+        }
+        debug!(backend = addr, "session started");
+        pipe(client, backend).await;
+    }
+
+    /// Finds and connects to the backend a login names. The error is the reason for the client.
+    async fn backend(&self, key: &Key) -> Result<(String, TcpStream), &'static str> {
+        record_route(&Span::current(), key, Strategy::Username);
+        if key.deployment.is_empty() {
+            return Err(NO_BACKEND);
+        }
+        let addr = self.resolver.resolve(key, Strategy::Username).map_err(|err| {
+            warn!(error = %err, "resolve failed");
+            NO_BACKEND
+        })?;
+        match dial(&addr, self.dial_timeout).await {
+            Ok(backend) => Ok((addr, backend)),
+            Err(err) => {
+                error!(backend = addr, error = %err, "dial failed");
+                Err(UNAVAILABLE)
+            }
+        }
     }
 
     /// The route was chosen by the server name: TLS is passed through, or ends here.
@@ -153,29 +205,11 @@ impl Handler {
     }
 }
 
-impl Login {
-    /// Reads the first message. Returns the route and the message for the
-    /// backend, with the routing suffix removed from the user.
-    async fn read(self, client: &mut Client) -> io::Result<(Key, Vec<u8>)> {
-        async fn read<L: crate::protocol::Login>(client: &mut Client) -> io::Result<(Key, Vec<u8>)> {
-            let login: L = client.read_login().await?;
-            let (name, key) = parse_login(login.user());
-            Ok((key, login.encode_as(name)))
-        }
-        match self {
-            Self::Redis => read::<Auth>(client).await,
-            Self::Clickhouse => read::<Hello>(client).await,
-        }
-    }
-
-    /// Closes the connection, with an error message if the protocol has one the client would show.
-    async fn refuse(self, mut client: Client, msg: &str) {
-        if self == Self::Redis {
-            // The client may be gone already; there is nobody else to tell.
-            let _ = client.write_all(&error_reply(msg)).await;
-        }
-        close(&mut client).await;
-    }
+/// Closes the connection after telling the client why.
+async fn refuse(mut client: Client, error: &[u8]) {
+    // The client may be gone already; there is nobody else to tell.
+    let _ = client.write_all(error).await;
+    close(&mut client).await;
 }
 
 async fn handshake(terminator: &Terminator, client: Client, deadline: Instant) -> Option<Client> {

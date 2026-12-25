@@ -15,7 +15,7 @@ Value of the `msg` field, grouped by area. DEBUG messages appear only with `DEBU
 | INFO | starting xdatabase-proxy | Fields `version`, `discovery`, `tls` |
 | INFO | listening | Listener open, `/ready` is 200. Field `port` |
 | INFO | stopped | Shutdown finished |
-| WARN | TLS is disabled, client connections will not be encrypted | `TLS_ENABLED=false` for postgresql, redis or clickhouse |
+| WARN | TLS is disabled, client connections will not be encrypted | `TLS_ENABLED=false` for postgresql, redis, clickhouse or neo4j |
 | ERROR | health server | The health port could not be served (for example already in use) |
 | ERROR | fatal | Startup failed; the process exits 1. Field `error` |
 
@@ -30,7 +30,9 @@ Configuration errors are printed as `configuration error: …` on standard error
 | WARN | resolve failed | No route, route not allowed, or bad destination port. Field `error` |
 | ERROR | dial failed | Backend unreachable within `DIAL_TIMEOUT_SECONDS`. Fields `backend`, `error` |
 | DEBUG | startup failed | PostgreSQL startup malformed, too slow, CancelRequest, direct TLS without TLS, too many negotiation packets |
-| DEBUG | login read failed | Redis or ClickHouse first message not routable |
+| DEBUG | login read failed | Redis, ClickHouse or Neo4j login not routable |
+| DEBUG | bolt negotiation failed | Not a Bolt client (HTTP, WebSocket), or no Bolt version the proxy knows |
+| ERROR | forward login failed | The backend closed during the login, or does not support the Bolt version of the client. Fields `backend` (Neo4j), `error` |
 | DEBUG | tls handshake failed | Client TLS handshake with the proxy failed (often an untrusted certificate) |
 | DEBUG | sni route unavailable | Server name has no usable route; field `host`. The proxy then tries username routing or closes |
 | DEBUG | plaintext connection but protocol is routed by SNI only | Plaintext client on mongodb or tls |

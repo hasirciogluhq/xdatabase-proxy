@@ -11,8 +11,8 @@ All settings are environment variables; there are no configuration files and no 
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| DATABASE_TYPE | postgresql | `postgresql`, `redis`, `clickhouse`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). Case insensitive. See [Databases](databases/index.md) |
-| SNI_TLS_MODE | passthrough | `passthrough` or `terminate`. How SNI routes handle TLS for redis, clickhouse, mongodb and tls. See [Routing strategies](routing-strategies.md#tls-terminate-or-pass-through) |
+| DATABASE_TYPE | postgresql | `postgresql`, `redis`, `clickhouse`, `neo4j`, `mongodb` or `tls`. The PostgreSQL-compatible names `cockroachdb`, `yugabytedb`, `timescaledb`, `citus`, `greenplum`, `questdb`, `cratedb` are accepted and treated as `postgresql` (Services keep the label `postgresql`). Case insensitive. See [Databases](databases/index.md) |
+| SNI_TLS_MODE | passthrough | `passthrough` or `terminate`. How SNI routes handle TLS for redis, clickhouse, neo4j, mongodb and tls. See [Routing strategies](routing-strategies.md#tls-terminate-or-pass-through) |
 
 ## Listener and limits
 

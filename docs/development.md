@@ -9,7 +9,7 @@ nav_order: 18
 
 ```
 src/main.rs                  wiring, signals, Kubernetes client, certificate refresh
-src/                         config, server, stream, postgres, gateway, protocol, route, discovery, tls, certstore, health, logging
+src/                         config, server, stream, postgres, gateway, bolt, protocol, route, discovery, tls, certstore, health, logging
 tests/                       integration tests: handlers over real sockets, the real binary
 kubernetes/                  base, production/nodeport, production/daemonset-hostport, development, test
 scripts/                     dev-run.sh, local-deploy.sh, e2e.sh
@@ -52,7 +52,7 @@ cargo kani
 
 ## End-to-end tests with real databases
 
-`scripts/e2e.sh` needs Docker, openssl, Rust and [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with zig (`pip install ziglang`). It builds a static binary for the Docker host (or takes the one in `E2E_BINARY`), creates a throw-away network and, per database, starts the server, the proxy (the binary mounted into a `busybox` container) and runs the database's own CLI in a client container.
+`scripts/e2e.sh` needs Docker, openssl, Python 3, Rust and [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with zig (`pip install ziglang`). It builds a static binary for the Docker host (or takes the one in `E2E_BINARY`), creates a throw-away network and, per database, starts the server, the proxy (the binary mounted into a `busybox` container) and runs the database's own CLI in a client container.
 
 | Set | Image (default) | Checks |
 | --- | --- | --- |
@@ -60,6 +60,9 @@ cargo kani
 | redis | redis:7-alpine | AUTH routing and rewrite, SET/GET, pooled route, TLS terminated by the proxy, HELLO 3 AUTH, unknown deployment error, pipelined commands |
 | clickhouse | clickhouse/clickhouse-server:latest-alpine | Hello routing and rewrite, query, pooled route, large result, unknown deployment |
 | mongodb | mongo:8 | SNI passthrough, pooled host, insert and read, unknown host refused, SNI terminate with a plain mongod |
+| neo4j | neo4j:5-community | login routing with cypher-shell over TLS and plaintext, pooled route on a second server, SNI passthrough, `neo4j://`, unknown deployment, large result; then the attacks below |
+
+For Neo4j the set also runs `scripts/e2e_neo4j_security.py` (Python standard library only). It attacks two real servers through the proxy: wrong or missing credentials, other authentication schemes, queries without or behind a failed login, rights compared with a direct connection, a second login as a user of the other server, forged and repeated user names, malformed, slow and random logins, many sessions at once, a dying backend, and passwords in the logs. Checks that cannot run print SKIP with the reason.
 
 ```bash
 scripts/e2e.sh                                  # all sets
@@ -67,7 +70,7 @@ E2E_ONLY="postgres redis" scripts/e2e.sh        # a subset
 E2E_PG_IMAGE=postgres:18 E2E_REDIS_IMAGE=redis:latest E2E_PROXY_IMAGE=ubuntu:22.04 scripts/e2e.sh
 ```
 
-Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
+Image variables: `E2E_PROXY_IMAGE`, `E2E_PG_IMAGE` (17 or newer for direct TLS), `E2E_REDIS_IMAGE`, `E2E_CH_IMAGE`, `E2E_MONGO_IMAGE`, `E2E_NEO4J_IMAGE`. Everything is removed at the end, also on failure. CI runs each set as its own matrix job.
 
 ## CI
 
@@ -132,4 +135,4 @@ fn user(&self) -> &[u8];
 fn encode_as(&self, user: &[u8]) -> Vec<u8>;             // the message for the backend
 ```
 
-Give it unit tests, a proptest and a Kani proof, then add it to `gateway::Login`. If the protocol needs its own negotiation, write a handler that implements `server::Handler` next to `postgres`. In both cases use `route::Resolver`, accept the new `DATABASE_TYPE` and its default strategies in `config`, add an integration test and an `e2e.sh` set, and document it under Databases and Configuration.
+Give it unit tests, a proptest and a Kani proof, then add it to `gateway::Login`. If the protocol needs its own negotiation, write a handler that implements `server::Handler` next to `postgres`, or a login phase like `bolt` that the gateway calls. In both cases use `route::Resolver`, accept the new `DATABASE_TYPE` and its default strategies in `config`, add an integration test and an `e2e.sh` set, and document it under Databases and Configuration.

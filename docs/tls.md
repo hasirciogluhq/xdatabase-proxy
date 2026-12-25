@@ -5,7 +5,7 @@ nav_order: 9
 
 # TLS
 
-TLS is on by default. The proxy terminates client TLS for PostgreSQL and for username routing of Redis and ClickHouse. SNI routes pass TLS through to the backend by default and need no proxy certificate; with `SNI_TLS_MODE=terminate` they use the certificate described here too.
+TLS is on by default. The proxy terminates client TLS for PostgreSQL and for username routing of Redis, ClickHouse and Neo4j. SNI routes pass TLS through to the backend by default and need no proxy certificate; with `SNI_TLS_MODE=terminate` they use the certificate described here too.
 
 When the proxy terminates TLS, the hop to the backend is plain TCP. Keep it inside a trusted network, or use a service mesh or tunnel for that hop. SNI passthrough keeps TLS end to end.
 
@@ -29,7 +29,7 @@ When no certificate exists and `TLS_AUTO_GENERATE=true`, the proxy creates one:
 
 In file mode it writes the files (certificate 0644, key 0600), so the location must be writable. In kubernetes mode it creates the Secret. If several replicas start at once, the first writer wins and the others reload the stored certificate.
 
-Clients that encrypt without verifying (PostgreSQL `sslmode=require`, `redis-cli --insecure`, `clickhouse-client --accept-invalid-certificate`, `tlsAllowInvalidCertificates`) work with it. Clients that verify need your own certificate.
+Clients that encrypt without verifying (PostgreSQL `sslmode=require`, `redis-cli --insecure`, `clickhouse-client --accept-invalid-certificate`, Neo4j `bolt+ssc://`, `tlsAllowInvalidCertificates`) work with it. Clients that verify need your own certificate.
 
 ## Your own certificate
 
@@ -84,8 +84,8 @@ Set `TLS_SECRET_NAME=xdatabase-proxy-tls` and `TLS_AUTO_GENERATE=false`. The pro
 `TLS_ENABLED=false`:
 
 - PostgreSQL answers `N` to every SSLRequest and closes direct TLS connections; `sslmode=require` clients refuse to connect.
-- Redis and ClickHouse accept plaintext; TLS clients only work through SNI passthrough routes.
+- Redis, ClickHouse and Neo4j accept plaintext; TLS clients only work through SNI passthrough routes.
 - MongoDB and tls are unaffected in passthrough mode; terminate mode requires TLS.
-- The proxy logs `TLS is disabled, client connections will not be encrypted` for postgresql, redis and clickhouse.
+- The proxy logs `TLS is disabled, client connections will not be encrypted` for postgresql, redis, clickhouse and neo4j.
 
 Only do this when TLS is handled in front of the proxy.

@@ -241,10 +241,9 @@ def exchange(port, data):
         return c.rest()
 
 
-def spellings(secret):
+def spellings(data):
     """How a secret may look in a log: as text, or as bytes in decimal or hex."""
-    data = secret.encode()
-    return secret, ", ".join(map(str, data)), data.hex()
+    return data.decode(errors="backslashreplace"), ", ".join(map(str, data)), data.hex()
 
 
 class Suite:
@@ -256,6 +255,7 @@ class Suite:
         self.proxy_ip = docker(
             "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", args.proxy_container).strip()
         self.admin = {}
+        self.proofs = []  # of accepted logins
         for name in "ab":
             c = Conn(self.direct[name], tls=True)
             reply = c.login("root", ADMIN[name])
@@ -352,6 +352,7 @@ class Suite:
         for user, password in (("reader", READER["a"]), ("nobody", NOBODY["a"])):
             with self.session(f"{user}.a", password) as c:
                 recorded = c.sent[:]
+                self.proofs.append(recorded[-1])
             with Conn(self.proxy) as c:
                 for payload in recorded:
                     c.write(payload)
@@ -716,8 +717,9 @@ class Suite:
                 bad.append(line)
         check(f"D7 all {len(lines)} log lines are intact JSON", lines and not bad, bad[:2])
         check("D7 the debug logs are on", '"level":"DEBUG"' in out and "session started" in out)
-        leaked = [s for s in SECRETS if any(spelling in out for spelling in spellings(s))]
-        check("D7 no password in the debug logs", not leaked, leaked)
+        secrets = [s.encode() for s in SECRETS] + self.proofs
+        leaked = [s for s in secrets if any(spelling in out for spelling in spellings(s))]
+        check("D7 no password and no proof of one in the debug logs", len(self.proofs) == 2 and not leaked, leaked)
         check("D3 no panic", "panicked" not in out)
 
 

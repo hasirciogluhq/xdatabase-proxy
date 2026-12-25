@@ -294,6 +294,9 @@ class Suite:
                 f"CREATE LOGIN nobody WITH PASSWORD = '{NOBODY[name]}'",
                 "CREATE USER reader; GRANT SELECT ON marker TO reader",
                 f"CREATE LOGIN disabled WITH PASSWORD = '{READER[name]}'; ALTER LOGIN disabled DISABLE",
+                "CREATE EVENT SESSION logins ON SERVER ADD EVENT sqlserver.login, ADD EVENT sqlserver.error_reported"
+                " (WHERE error_number = 18456) ADD TARGET package0.event_counter;"
+                " ALTER EVENT SESSION logins ON SERVER STATE = START",
                 f"CREATE LOGIN fresh WITH PASSWORD = '{FRESH}' MUST_CHANGE, CHECK_EXPIRATION = ON, CHECK_POLICY = ON",
             ):
                 answer = c.run(sql)
@@ -301,7 +304,12 @@ class Suite:
             self.admin[name] = c
 
     def connections(self, name="a"):
-        return int(self.admin[name].get("SELECT @@CONNECTIONS"))
+        """Logins the server has seen, good and bad. @@CONNECTIONS would also count its own internal ones."""
+        return int(self.admin[name].get(
+            "SELECT COALESCE(SUM(e.value('@count', 'int')), 0) FROM sys.dm_xe_sessions s"
+            " JOIN sys.dm_xe_session_targets t ON t.event_session_address = s.address"
+            " CROSS APPLY (SELECT CAST(t.target_data AS xml)) x(data) CROSS APPLY data.nodes('//Event') n(e)"
+            " WHERE s.name = 'logins'"))
 
     def both(self):
         return self.connections("a"), self.connections("b")
@@ -345,7 +353,7 @@ class Suite:
                     after = None
                 check(f"{what}: the server's own error {got.errors and got.errors[0][0]}",
                       got.errors and got.errors == want.errors and not got.logged_in and after is None, (want, got, after))
-        # @@CONNECTIONS must count failed logins, or the checks for "never reached a server" are worth nothing.
+        # The servers must count failed logins, or the checks for "never reached a server" are worth nothing.
         check("A  the servers count attempts", self.connections() - start >= 20, self.connections() - start)
 
         count = self.both()

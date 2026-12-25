@@ -215,7 +215,8 @@ test_sqlserver() {
     -keyout "$WORK/mssql.key" -out "$WORK/mssql.crt" >/dev/null 2>&1 || { echo "openssl failed"; return 1; }
   printf '[network]\ntlscert = /tls/mssql.crt\ntlskey = /tls/mssql.key\n' > "$WORK/mssql.conf"
   chmod 644 "$WORK/mssql.key" "$WORK/mssql.crt" "$WORK/mssql.conf"
-  local env=(-e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2000 --memory 2500m -p 127.0.0.1::1433)
+  local env=(-e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2000 --memory 2500m -p 127.0.0.1::1433
+    --restart on-failure:3) # the server sometimes dies while it starts for the first time
   run_bg "$a" "$MSSQL_IMAGE" "${env[@]}" -e MSSQL_SA_PASSWORD=Admin-pw-a-5f1c "$MSSQL_IMAGE" || return 1
   run_bg "$b" "$MSSQL_IMAGE" "${env[@]}" -e MSSQL_SA_PASSWORD=Admin-pw-b-93de -v "$WORK/mssql.conf:/var/opt/mssql/mssql.conf:ro" \
     -v "$WORK/mssql.key:/tls/mssql.key:ro" -v "$WORK/mssql.crt:/tls/mssql.crt:ro" "$MSSQL_IMAGE" || return 1

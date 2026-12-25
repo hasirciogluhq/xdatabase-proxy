@@ -9,7 +9,7 @@ permalink: /
 XDatabase Proxy is a small database connection router written in Rust. Clients connect to one endpoint. The proxy looks at the login or at the TLS server name, finds the matching backend and forwards the connection. Behind one address you can run hundreds of databases, each with a direct and a pooled endpoint, without handing out internal host names.
 
 <!-- x-release-please-start-version -->
-These docs describe the code on `main`, currently release **v2.5.0** (image `ghcr.io/hasirciogluhq/xdatabase-proxy`, tags without `v`).
+These docs describe the code on `main`, currently release **v2.6.0** (image `ghcr.io/hasirciogluhq/xdatabase-proxy`, tags without `v`).
 <!-- x-release-please-end -->
 Version changes and upgrade checks are in [Upgrading](upgrading.md).
 

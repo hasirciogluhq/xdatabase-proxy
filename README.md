@@ -86,7 +86,7 @@ Pin the image to a version tag (`X.Y.Z` or `X.Y`; image tags have no `v`) or dig
 <!-- x-release-please-start-version -->
 ```bash
 docker run -p 5432:5432 -e STATIC_BACKENDS="db1=db.internal:5432,db1.pool=db.internal:6432" \
-  ghcr.io/hasirciogluhq/xdatabase-proxy:2.5.0
+  ghcr.io/hasirciogluhq/xdatabase-proxy:2.6.0
 ```
 <!-- x-release-please-end -->
 

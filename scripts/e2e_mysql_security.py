@@ -57,6 +57,7 @@ def xor(a, b):
 
 
 def proof(plugin, password, nonce):
+    """What a client answers to a nonce. The protocol prescribes these hashes; nothing is stored."""
     data = password.encode()
     if not data:
         return b""
@@ -119,6 +120,7 @@ class Conn:
 
     def start_tls(self, sni=None):
         context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE  # the proxy has a throw-away self-signed certificate
         self.sock = context.wrap_socket(self.sock, server_hostname=sni)
@@ -639,6 +641,7 @@ class Suite:
         def half_tls(c):
             c.write(ssl_request())
             context, out = ssl.create_default_context(), ssl.MemoryBIO()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             try:
                 context.wrap_bio(ssl.MemoryBIO(), out, server_hostname="a.mysql.example.com").do_handshake()
             except ssl.SSLWantReadError:

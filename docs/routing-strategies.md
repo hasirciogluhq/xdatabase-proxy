@@ -15,6 +15,7 @@ A connection reaches a backend either by **username** (the login carries the dep
 | mysql, mariadb, tidb | yes | yes, only when the login has no deployment | username |
 | redis | yes, first command AUTH or HELLO … AUTH | yes | username and sni |
 | clickhouse | yes, native Hello packet | yes | username and sni |
+| neo4j | yes, HELLO or LOGON | yes | username and sni |
 | sqlserver | yes, LOGIN7 message | yes, for strict connections, or when the login has no deployment | username and sni |
 | mongodb | no | yes | sni |
 | tls | no | yes | sni |
@@ -64,14 +65,15 @@ Username routing always terminates TLS at the proxy, because the login is inside
 | MySQL, MariaDB, TiDB | always | no | yes | when the label allows |
 | Redis | username routing, or SNI with terminate | default for SNI | yes | yes |
 | ClickHouse | username routing, or SNI with terminate | default for SNI | yes | yes |
+| Neo4j | username routing, or SNI with terminate | default for SNI | yes | yes |
 | SQL Server | always, and encrypted again to the backend | strict connections | yes | yes |
 | MongoDB, tls | SNI with terminate | default | no | yes |
 
-## How a connection is decided (Redis, ClickHouse, MongoDB, tls)
+## How a connection is decided (Redis, ClickHouse, Neo4j, MongoDB, tls)
 
 1. The proxy peeks at the first bytes (10 second deadline). A TLS record starts with `0x16 0x03`.
 2. **TLS with a server name**: if a route exists for that name and allows sni, the connection is passed through or, with `SNI_TLS_MODE=terminate`, terminated. The login is not read.
-3. **TLS without a usable route**: if the protocol can carry a login (Redis, ClickHouse) and the proxy has a certificate, the proxy terminates TLS, reads the login and routes by username. Otherwise the connection is closed.
+3. **TLS without a usable route**: if the protocol can carry a login (Redis, ClickHouse, Neo4j) and the proxy has a certificate, the proxy terminates TLS, reads the login and routes by username. Otherwise the connection is closed.
 4. **Plaintext**: routed by username. MongoDB and tls close it.
 
 ## How a connection is decided (PostgreSQL)

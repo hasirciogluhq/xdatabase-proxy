@@ -32,7 +32,9 @@ Configuration errors are printed as `configuration error: …` on standard error
 | DEBUG | login accepted / login denied by the server | MySQL or MariaDB finished the login. Fields `backend`, `tls` (is the backend connection encrypted) for accepted ones |
 | DEBUG | login refused | The proxy ended a MySQL or MariaDB login. Field `reason` is the message the client got |
 | DEBUG | startup failed | PostgreSQL startup malformed, too slow, CancelRequest, direct TLS without TLS, too many negotiation packets |
-| DEBUG | login read failed | Redis or ClickHouse first message not routable |
+| DEBUG | login read failed | Redis, ClickHouse or Neo4j login not routable |
+| DEBUG | bolt negotiation failed | Not a Bolt client (HTTP, WebSocket), or no Bolt version the proxy knows |
+| ERROR | forward login failed | The backend closed during the login, or does not support the Bolt version of the client. Fields `backend` (Neo4j), `error` |
 | DEBUG | login failed | SQL Server client went away, was too slow, or sent something else than PRELOGIN, TLS and LOGIN7 |
 | DEBUG | unsupported login | SQL Server login of a kind that is not supported. Field `error` |
 | ERROR | backend login failed | SQL Server or MySQL was reached, but had a refused certificate, did not answer, or answered with something unexpected. SQL Server also: it did not encrypt or redirects clients. Fields `backend`, `error`. A wrong password is not logged |

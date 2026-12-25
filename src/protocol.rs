@@ -5,6 +5,7 @@
 //! `Ok(None)` when the message is still incomplete, and an error as soon as
 //! the input can no longer become valid. Input is hostile: every size is bounded.
 
+pub mod bolt;
 pub mod clickhouse;
 pub mod mysql;
 pub mod postgres;

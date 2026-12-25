@@ -49,7 +49,7 @@ Because names are lower cased, deployment ids used for SNI routing must be lower
 | Database | Order |
 | --- | --- |
 | PostgreSQL, MySQL, MariaDB, TiDB | Login first. The server name only when the login has no deployment |
-| Redis, ClickHouse | Server name first if the client uses TLS and a route allows sni. Otherwise the login |
+| Redis, ClickHouse, Neo4j | Server name first if the client uses TLS and a route allows sni. Otherwise the login |
 | SQL Server | Login first. The server name only when the login has no deployment, or for strict connections |
 | MongoDB, tls | Server name only |
 
@@ -57,7 +57,7 @@ Details and the label that controls this: [Routing strategies](routing-strategie
 
 ## Database name
 
-For PostgreSQL: if the client sends no database, or the database equals the full login, the proxy sends `postgres`. psql does the latter when no `dbname` is given. Any other database name is forwarded as is. MySQL databases, Redis database numbers and the databases of ClickHouse and SQL Server are never changed.
+For PostgreSQL: if the client sends no database, or the database equals the full login, the proxy sends `postgres`. psql does the latter when no `dbname` is given. Any other database name is forwarded as is. MySQL databases, Redis database numbers and the databases of ClickHouse, Neo4j and SQL Server are never changed.
 
 ## Direct and pooled endpoints
 
@@ -72,6 +72,8 @@ One deployment can expose two backends: a direct one (migrations, long transacti
 | Backend unreachable | `backend unavailable` (08001) | same text, error 1043 | `-ERR backend unavailable` | closed |
 | Unroutable first message | closed | error 1043 with the reason | `-ERR unsupported first message: …` | closed |
 | Too slow (10 s), malformed, connection limit | closed | error 1043 with the reason; closed at the limit | closed | closed |
+
+Neo4j clients see the same texts as a Bolt failure, see [Neo4j](databases/neo4j.md#errors).
 
 SQL Server clients get the same texts as PostgreSQL, with the error numbers in [SQL Server](databases/sqlserver.md#errors).
 

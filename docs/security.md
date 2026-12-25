@@ -7,7 +7,7 @@ nav_order: 12
 
 ## Threat model
 
-The proxy sits on a network edge and talks to unauthenticated clients before any login. Everything a client sends before the backend is chosen is treated as hostile. The proxy does not authenticate users; it forwards the authentication exchange to the backend. It sees passwords only where the protocol sends them in the first message (Redis AUTH, ClickHouse Hello) and where a MySQL client sends its full password inside TLS, and forwards them without logging. With SNI passthrough it never sees decrypted data at all.
+The proxy sits on a network edge and talks to unauthenticated clients before any login. Everything a client sends before the backend is chosen is treated as hostile. The proxy does not authenticate users; it forwards the authentication exchange to the backend. It sees passwords only where the protocol sends them in the first message (Redis AUTH, ClickHouse Hello, SQL Server LOGIN7) and where a MySQL client sends its full password inside TLS, and forwards them without logging. With SNI passthrough it never sees decrypted data at all.
 
 ## Built-in protections
 
@@ -17,6 +17,7 @@ The proxy sits on a network edge and talks to unauthenticated clients before any
 | MySQL login | Packets over 16 KiB rejected before allocation; a new random number for every greeting; passwords never cross an unencrypted link in clear, neither from the client nor to the backend |
 | Redis first command | At most 32 arguments and 4096 bytes in total; inline commands refused |
 | ClickHouse Hello | Strings at most 4096 bytes |
+| SQL Server login | PRELOGIN at most 4096 bytes and LOGIN7 at most 32 KiB, in at most 128 packets; the login is rebuilt, never patched. Plain text is not read after PRELOGIN, and a login only leaves over TLS |
 | TLS ClientHello | Peeked at most one TLS record (16 KiB plus header) |
 | Time | Startup, login or ClientHello must arrive within 10 seconds (MySQL: the whole login); backend resolve and dial bounded by `DIAL_TIMEOUT_SECONDS` |
 | Load | `MAX_CONNECTIONS` caps concurrent sessions; extra connections are closed at once. Accept errors (such as running out of file descriptors) back off instead of crashing |
@@ -25,7 +26,7 @@ The proxy sits on a network edge and talks to unauthenticated clients before any
 | Logs | Startup parameters, passwords and first messages are never logged |
 | TLS | Minimum TLS 1.2, AEAD ciphers with forward secrecy only; private keys of generated certificates written with mode 0600 |
 
-The crate forbids `unsafe` code. The parsers of the first message (PostgreSQL, MySQL, Redis, ClickHouse, TLS record, login and host names) are model checked with Kani for bounded inputs and property tested with proptest: no input makes them panic, read out of bounds or accept more than the limits above.
+The crate forbids `unsafe` code. The parsers of the first message (PostgreSQL, MySQL, Redis, ClickHouse, SQL Server, TLS record, login and host names) are model checked with Kani for bounded inputs and property tested with proptest: no input makes them panic, read out of bounds or accept more than the limits above.
 
 The end-to-end tests also attack real MySQL, MariaDB, Redis, Valkey, KeyDB and Dragonfly servers through the proxy: wrong and missing logins, users who try to get more rights, routes that do not exist, malformed, slow and too many connections, and a search for passwords in the debug log. See [Development](development.md#security-tests).
 
@@ -63,7 +64,8 @@ The manifests run as non-root with a read-only root filesystem, no privilege esc
 
 ## Things you must handle
 
-- When the proxy terminates TLS (PostgreSQL, username routing, `SNI_TLS_MODE=terminate`), the proxy to backend hop is plain TCP. MySQL and MariaDB are the exception: this hop uses TLS if the client does and the backend offers it, and the certificate is verified only with `BACKEND_TLS_CA_FILE`. Keep it on a trusted network or use a mesh. Only SNI passthrough keeps TLS end to end.
+- When the proxy terminates TLS (PostgreSQL, username routing, `SNI_TLS_MODE=terminate`), the proxy to backend hop is plain TCP, except for SQL Server and MySQL. For MySQL and MariaDB it uses TLS if the client does and the backend offers it. Keep it on a trusted network or use a mesh. Only SNI passthrough keeps TLS end to end.
+- The proxy encrypts connections to SQL Server and MySQL but accepts any certificate unless `BACKEND_TLS_CA_FILE` is set. Without it, somebody who can take the place of the server gets the passwords of SQL Server users, and of MySQL users if their client sends the full password inside TLS.
 - Authentication is the backend's job. Use strong passwords, SCRAM, ACL users or certificates there.
 - The default self-signed certificate protects against passive sniffing, not against an active attacker. Use a certificate clients verify.
 - NetworkPolicies: allow clients to the proxy, the proxy to the databases, and deny clients direct access to the databases.

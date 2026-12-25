@@ -5,9 +5,9 @@ nav_order: 9
 
 # TLS
 
-TLS is on by default. The proxy terminates client TLS for PostgreSQL, MySQL and MariaDB, and for username routing of Redis and ClickHouse. SNI routes pass TLS through to the backend by default and need no proxy certificate; with `SNI_TLS_MODE=terminate` they use the certificate described here too.
+TLS is on by default. The proxy terminates client TLS for PostgreSQL, MySQL and MariaDB, and for username routing of Redis and ClickHouse. SNI routes pass TLS through to the backend by default and need no proxy certificate; with `SNI_TLS_MODE=terminate` they use the certificate described here too. SQL Server connections are encrypted on both sides, see [SQL Server](databases/sqlserver.md#encryption).
 
-When the proxy terminates TLS, the hop to the backend is plain TCP. Only for MySQL and MariaDB the proxy uses TLS there too, if the client does and the backend offers it, see [MySQL and MariaDB](databases/mysql.md#tls). Keep it inside a trusted network, or use a service mesh or tunnel for that hop. SNI passthrough keeps TLS end to end.
+When the proxy terminates TLS, the hop to the backend is plain TCP, except for SQL Server and MySQL. For MySQL and MariaDB the proxy uses TLS there if the client does and the backend offers it, see [MySQL and MariaDB](databases/mysql.md#tls). Keep it inside a trusted network, or use a service mesh or tunnel for that hop. SNI passthrough keeps TLS end to end.
 
 ## Certificate sources
 
@@ -77,6 +77,7 @@ Set `TLS_SECRET_NAME=xdatabase-proxy-tls` and `TLS_AUTO_GENERATE=false`. The pro
 - Minimum TLS 1.2. TLS 1.3 suites, and for TLS 1.2 ECDHE with AES-GCM or ChaCha20-Poly1305; no CBC suites. The hybrid post-quantum key exchange X25519MLKEM768 is used with clients that support it.
 - One certificate for every server name.
 - PostgreSQL direct TLS advertises ALPN `postgresql`, as PostgreSQL 17 requires.
+- SQL Server connections use TLS 1.2 only, except strict ones, which are passed through.
 - Client certificates are not requested. Certificate authentication against the backend therefore needs SNI passthrough.
 
 ## Disabling TLS
@@ -86,6 +87,7 @@ Set `TLS_SECRET_NAME=xdatabase-proxy-tls` and `TLS_AUTO_GENERATE=false`. The pro
 - PostgreSQL answers `N` to every SSLRequest and closes direct TLS connections; `sslmode=require` clients refuse to connect.
 - MySQL and MariaDB clients are not offered TLS; `--ssl-mode=REQUIRED` clients refuse to connect.
 - Redis and ClickHouse accept plaintext; TLS clients only work through SNI passthrough routes.
+- SQL Server does not start without TLS.
 - MongoDB and tls are unaffected in passthrough mode; terminate mode requires TLS.
 - The proxy logs `TLS is disabled, client connections will not be encrypted` for postgresql, redis and clickhouse.
 

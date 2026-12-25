@@ -17,6 +17,8 @@ pub enum DatabaseType {
     Mysql,
     Mariadb,
     Tidb,
+    /// Username routing with TLS on both sides; SNI for strict connections or logins without a deployment.
+    Sqlserver,
     /// No username is available before authentication, so only SNI routes these.
     Mongodb,
     Tls,
@@ -36,10 +38,12 @@ impl DatabaseType {
             "mysql" => Self::Mysql,
             "mariadb" => Self::Mariadb,
             "tidb" => Self::Tidb,
+            "sqlserver" | "mssql" => Self::Sqlserver,
             "mongodb" => Self::Mongodb,
             "tls" => Self::Tls,
             _ => bail!(
-                "unsupported DATABASE_TYPE {s:?} (postgresql, mysql, mariadb, tidb, mongodb, redis, clickhouse, tls)"
+                "unsupported DATABASE_TYPE {s:?} \
+                 (postgresql, mysql, mariadb, tidb, mongodb, redis, clickhouse, sqlserver, tls)"
             ),
         })
     }
@@ -51,6 +55,7 @@ impl DatabaseType {
             Self::Redis => "redis",
             Self::Clickhouse => "clickhouse",
             Self::Mysql | Self::Mariadb | Self::Tidb => "mysql",
+            Self::Sqlserver => "sqlserver",
             Self::Mongodb => "mongodb",
             Self::Tls => "tls",
         }
@@ -62,7 +67,7 @@ impl DatabaseType {
     pub const fn default_routing(self) -> &'static [Strategy] {
         match self {
             Self::Postgresql | Self::Mysql | Self::Mariadb | Self::Tidb => &[Strategy::Username],
-            Self::Redis | Self::Clickhouse => &[Strategy::Username, Strategy::Sni],
+            Self::Redis | Self::Clickhouse | Self::Sqlserver => &[Strategy::Username, Strategy::Sni],
             Self::Mongodb | Self::Tls => &[Strategy::Sni],
         }
     }
@@ -190,6 +195,9 @@ impl Config {
         let database_type = DatabaseType::parse(&env.lower("DATABASE_TYPE").unwrap_or("postgresql".into()))?;
 
         let mut tls_enabled = env.bool("TLS_ENABLED", true);
+        if database_type == DatabaseType::Sqlserver && !tls_enabled {
+            bail!("DATABASE_TYPE=sqlserver needs TLS_ENABLED=true, its logins are readable without encryption");
+        }
         let sni_terminate = match env.lower("SNI_TLS_MODE").as_deref() {
             None | Some("passthrough") => {
                 // The backend terminates TLS, so the proxy needs no certificate.
@@ -199,6 +207,9 @@ impl Config {
             Some("terminate") if !tls_enabled => bail!("SNI_TLS_MODE=terminate needs TLS_ENABLED=true"),
             Some("terminate") if database_type.always_terminates() => {
                 bail!("SNI_TLS_MODE does not apply to {}, which always terminates TLS", database_type.as_str())
+            }
+            Some("terminate") if database_type == DatabaseType::Sqlserver => {
+                bail!("SNI_TLS_MODE=terminate does not apply to sqlserver, whose backends need TLS")
             }
             Some("terminate") => true,
             Some(mode) => bail!("unknown SNI_TLS_MODE {mode:?} (passthrough, terminate)"),
@@ -213,7 +224,7 @@ impl Config {
         };
 
         let backend_tls_ca = env.get("BACKEND_TLS_CA_FILE");
-        if backend_tls_ca.is_some() && !database_type.is_mysql() {
+        if backend_tls_ca.is_some() && !database_type.is_mysql() && database_type != DatabaseType::Sqlserver {
             bail!("BACKEND_TLS_CA_FILE does not apply to {}", database_type.as_str());
         }
 
@@ -319,6 +330,8 @@ mod tests {
             ("mysql", Mysql, true),
             ("MariaDB", Mariadb, true),
             ("tidb", Tidb, true),
+            ("sqlserver", Sqlserver, true),
+            ("MSSQL", Sqlserver, true),
             ("tls", Tls, false),
         ] {
             let c = load(&[("DATABASE_TYPE", name), ("STATIC_BACKENDS", "a=b:1")]).unwrap();
@@ -333,10 +346,12 @@ mod tests {
     #[test]
     fn backend_tls_ca() {
         let ca = |db| load(&[("DATABASE_TYPE", db), ("BACKEND_TLS_CA_FILE", "ca.pem")]);
-        assert_eq!(ca("mysql").unwrap().backend_tls_ca.as_deref(), Some("ca.pem"));
+        for db in ["mysql", "mariadb", "tidb", "sqlserver"] {
+            assert_eq!(ca(db).unwrap().backend_tls_ca.as_deref(), Some("ca.pem"));
+            assert_eq!(load(&[("DATABASE_TYPE", db)]).unwrap().backend_tls_ca, None);
+        }
         // Elsewhere it would promise a check that nobody makes.
         assert!(ca("postgresql").is_err() && ca("redis").is_err());
-        assert_eq!(load(&[("DATABASE_TYPE", "mysql")]).unwrap().backend_tls_ca, None);
     }
 
     #[test]
@@ -381,6 +396,9 @@ mod tests {
             ("redis", "", "", Some((true, false))),
             ("postgresql", "terminate", "", None), // always terminates, setting does not apply
             ("mariadb", "terminate", "", None),
+            ("sqlserver", "", "", Some((true, false))),
+            ("sqlserver", "terminate", "", None), // its backends need TLS
+            ("sqlserver", "", "false", None),     // the password would be readable
             ("mongodb", "bogus", "", None),
         ] {
             let got = load(&[("DATABASE_TYPE", db), ("SNI_TLS_MODE", mode), ("TLS_ENABLED", tls)]);

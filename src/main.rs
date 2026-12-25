@@ -19,7 +19,7 @@ use xdatabase_proxy::protocol::mysql::{MARIADB, MYSQL, TIDB};
 use xdatabase_proxy::route::Resolver;
 use xdatabase_proxy::server::{Handler, Server, listen};
 use xdatabase_proxy::tls::{Connector, Terminator};
-use xdatabase_proxy::{logging, mysql, postgres};
+use xdatabase_proxy::{logging, mysql, postgres, sqlserver};
 
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
@@ -103,8 +103,14 @@ async fn run(config: Config) -> Result<()> {
                 DatabaseType::Tidb => TIDB,
                 _ => MYSQL,
             };
-            let backend_tls = connector(config.backend_tls_ca.as_deref())?;
+            let backend_tls = connector(&config, Connector::new)?;
             let handler = mysql::Handler { tls, backend_tls, resolver, dial_timeout, flavor };
+            return serve(&config, handler, ready, shutdown).await;
+        }
+        DatabaseType::Sqlserver => {
+            let tls = tls.context("sqlserver needs a certificate")?;
+            let backend_tls = connector(&config, Connector::tds)?;
+            let handler = sqlserver::Handler::new(tls, backend_tls, resolver, dial_timeout);
             return serve(&config, handler, ready, shutdown).await;
         }
         DatabaseType::Redis => Some(Login::Redis),
@@ -160,9 +166,9 @@ async fn serve(config: &Config, handler: impl Handler, ready: Ready, shutdown: i
 }
 
 /// TLS to backends, with the certificate check of BACKEND_TLS_CA_FILE.
-fn connector(ca: Option<&str>) -> Result<Connector> {
-    let pem = ca.map(std::fs::read).transpose().context("BACKEND_TLS_CA_FILE")?;
-    Connector::new(pem.as_deref()).context("BACKEND_TLS_CA_FILE")
+fn connector(config: &Config, new: fn(Option<&[u8]>) -> Result<Connector>) -> Result<Connector> {
+    let pem = config.backend_tls_ca.as_ref().map(std::fs::read).transpose().context("BACKEND_TLS_CA_FILE")?;
+    new(pem.as_deref()).context("BACKEND_TLS_CA_FILE")
 }
 
 /// Loads the certificate and refreshes it in the background, so renewed or

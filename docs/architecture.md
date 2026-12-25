@@ -17,9 +17,11 @@ nav_order: 17
 | postgres | PostgreSQL handler: direct TLS, SSLRequest and GSSENCRequest negotiation, StartupMessage rewrite, error responses |
 | mysql | MySQL and MariaDB handler: greets the client, TLS on both sides, repeats the login at the backend and carries the authentication messages |
 | gateway | Handler for Redis, ClickHouse, MongoDB and tls: ClientHello peek, SNI passthrough or termination, otherwise TLS termination and username routing |
-| protocol | Parsers and encoders of the first message: PostgreSQL startup, MySQL (greeting, login, authentication messages), Redis (AUTH, HELLO AUTH, `-ERR` replies), ClickHouse (native Hello), TLS record and server name |
+| mysql | MySQL and MariaDB handler: greets the client, TLS on both sides, repeats the login at the backend and carries the authentication messages |
+| sqlserver | Handler for SQL Server: PRELOGIN and TLS with the client, LOGIN7, the same with the backend; strict connections go to the gateway |
+| protocol | Parsers and encoders of the first message: PostgreSQL startup, MySQL (greeting, login, authentication messages), Redis (AUTH, HELLO AUTH, `-ERR` replies), ClickHouse (native Hello), SQL Server (PRELOGIN, LOGIN7), TLS record and server name |
 | discovery | Static table and Kubernetes watcher with route index, routing label filter and ambiguity warning |
-| tls | Self-signed certificate generation and inspection, TLS acceptors with a replaceable certificate, `Connector` for TLS to backends |
+| tls | Self-signed certificate generation and inspection, TLS acceptors with a replaceable certificate, TLS to backends |
 | certstore | Certificate stores (file, Kubernetes Secret, memory) and `ensure`: load, generate or renew |
 | health, logging | `/health` and `/ready`; JSON log lines |
 
@@ -32,6 +34,7 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
  client ─TCP─▶ server::Server ─▶ Handler (one per DATABASE_TYPE)
                                     ├─ postgres::Handler
                                     ├─ mysql::Handler
+                                    ├─ sqlserver::Handler
                                     └─ gateway::Handler ─ Login: Redis | ClickHouse | none
                                           │
                                    route::Resolver
@@ -49,6 +52,7 @@ External crates: tokio for I/O, rustls with aws-lc-rs for TLS, kube for Kubernet
 | mysql, mariadb, tidb | mysql::Handler | protocol::mysql | username |
 | redis | gateway::Handler | protocol::redis | username, sni |
 | clickhouse | gateway::Handler | protocol::clickhouse | username, sni |
+| sqlserver | sqlserver::Handler | protocol::tds | username, sni |
 | mongodb, tls | gateway::Handler | none | sni |
 
 ## Life of a PostgreSQL connection

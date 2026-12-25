@@ -90,6 +90,7 @@ A session costs two sockets, one task and two 16 KiB copy buffers; CPU use is do
 | `verify-full` fails | Self-signed certificate or name mismatch | Provide your own certificate, see [TLS](tls.md) |
 | SNI client closed at once | No route for the host, route forbids sni, client sent no SNI (connected by IP), or plaintext MongoDB | `DEBUG=true`, `sni route unavailable` |
 | Redis `-ERR unsupported first message` | Client sends PING, HELLO without AUTH or password-only AUTH first | Set user name and password in the client, or use SNI routing |
+| SQL Server `backend unavailable`, but the server runs | Server certificate refused, or the server redirects clients | `backend login failed` in the log |
 | ClickHouse `Connection reset by peer` | Routing failed (ClickHouse gets no error message) | `resolve failed` or `login read failed` in the log |
 | Service added but not routable | Missing `enabled`, `deployment-id` or wrong `database-type` label | Labels must match exactly, `database-type` must equal `DATABASE_TYPE` |
 | Services outside one namespace ignored | `WATCH_NAMESPACE` is set | Unset it and use the ClusterRole |

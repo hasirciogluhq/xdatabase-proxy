@@ -1,7 +1,7 @@
 ---
 title: MongoDB and TLS
 parent: Databases
-nav_order: 4
+nav_order: 5
 ---
 
 # MongoDB and generic TLS

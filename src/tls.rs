@@ -14,7 +14,11 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
-use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, ServerConfig, SignatureScheme};
+use rustls::version::TLS12;
+use rustls::{
+    ALL_VERSIONS, ClientConfig, DigitallySignedStruct, RootCertStore, ServerConfig, SignatureScheme,
+    SupportedProtocolVersion,
+};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
@@ -97,21 +101,28 @@ pub struct Terminator {
     pub any: TlsAcceptor,
     /// PostgreSQL direct TLS, which requires ALPN `postgresql`.
     pub postgresql: TlsAcceptor,
+    /// SQL Server (TDS 7). Its handshake is framed for TLS 1.2; servers do not offer more there either.
+    pub tds: TlsAcceptor,
 }
 
 impl Terminator {
     pub fn new(cert: Certificate) -> Result<Self> {
         let current = Arc::new(Current(RwLock::new(cert)));
         let provider: Arc<CryptoProvider> = Arc::new(default_provider());
-        let config = |alpn: &[&[u8]]| -> Result<TlsAcceptor> {
+        let config = |alpn: &[&[u8]], versions| -> Result<TlsAcceptor> {
             let mut config = ServerConfig::builder_with_provider(provider.clone())
-                .with_safe_default_protocol_versions()?
+                .with_protocol_versions(versions)?
                 .with_no_client_auth()
                 .with_cert_resolver(current.clone());
             config.alpn_protocols = alpn.iter().map(|p| p.to_vec()).collect();
             Ok(TlsAcceptor::from(Arc::new(config)))
         };
-        Ok(Self { any: config(&[])?, postgresql: config(&[b"postgresql"])?, current: current.clone() })
+        Ok(Self {
+            any: config(&[], ALL_VERSIONS)?,
+            postgresql: config(&[b"postgresql"], ALL_VERSIONS)?,
+            tds: config(&[], &[&TLS12])?,
+            current: current.clone(),
+        })
     }
 
     /// New handshakes use `cert`; existing sessions are not affected.
@@ -149,8 +160,17 @@ impl Connector {
     /// accepted: that stops somebody who listens, not somebody who takes the
     /// place of the backend.
     pub fn new(ca: Option<&[u8]>) -> Result<Self> {
+        Self::with_versions(ca, ALL_VERSIONS)
+    }
+
+    /// For SQL Server, see [`Terminator::tds`].
+    pub fn tds(ca: Option<&[u8]>) -> Result<Self> {
+        Self::with_versions(ca, &[&TLS12])
+    }
+
+    fn with_versions(ca: Option<&[u8]>, versions: &[&'static SupportedProtocolVersion]) -> Result<Self> {
         let config =
-            ClientConfig::builder_with_provider(Arc::new(default_provider())).with_safe_default_protocol_versions()?;
+            ClientConfig::builder_with_provider(Arc::new(default_provider())).with_protocol_versions(versions)?;
         let config = match ca {
             Some(pem) => {
                 let mut roots = RootCertStore::empty();
@@ -235,14 +255,13 @@ mod tests {
     /// A certificate for `name`, signed by a new authority. Returns the authority as well.
     fn signed_for(name: &str) -> (Certificate, Vec<u8>) {
         let (ca_key, key) = (rcgen::KeyPair::generate().unwrap(), rcgen::KeyPair::generate().unwrap());
-        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
-        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let ca = params.self_signed(&ca_key).unwrap().pem().into_bytes();
-        let issuer = rcgen::Issuer::new(params, ca_key);
+        let mut ca = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        ca.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_pem = ca.self_signed(&ca_key).unwrap().pem().into_bytes();
         let params = rcgen::CertificateParams::new(vec![name.to_owned()]).unwrap();
-        let cert = params.signed_by(&key, &issuer);
+        let cert = params.signed_by(&key, &rcgen::Issuer::new(ca, ca_key));
         let pem = Pem { cert: cert.unwrap().pem().into_bytes(), key: key.serialize_pem().into_bytes() };
-        (Certificate::from_pem(&pem).unwrap(), ca)
+        (Certificate::from_pem(&pem).unwrap(), ca_pem)
     }
 
     #[tokio::test]

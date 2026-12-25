@@ -2,7 +2,7 @@
 
 ![xdatabase-proxy banner](static/images/banner-en.jpeg)
 
-A small database connection router written in Rust, for PostgreSQL (and compatibles), MySQL, MariaDB, Redis, Valkey, KeyDB, Dragonfly, ClickHouse, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
+A small database connection router written in Rust, for PostgreSQL (and compatibles), MySQL, MariaDB, Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server, MongoDB and any TLS-first protocol. Clients connect to one endpoint and the proxy picks the backend from the **username** in the login or from the **TLS server name (SNI)**. It runs in Kubernetes, containers, VMs and bare metal.
 
 ```
 postgresql://user.<deployment>[.pool]@proxy:5432/db
@@ -14,7 +14,7 @@ postgresql://user.<deployment>[.pool]@proxy:5432/db
 
 The proxy strips the routing suffix before forwarding, so the backend sees plain `user`. If `database` is empty or equals the full login (psql's default), it becomes `postgres`.
 
-Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in [docs/](docs)): [getting started](docs/getting-started.md), per-database guides for [PostgreSQL](docs/databases/postgresql.md), [MySQL and MariaDB](docs/databases/mysql.md), [Redis](docs/databases/redis.md), [ClickHouse](docs/databases/clickhouse.md) and [MongoDB/TLS](docs/databases/mongodb.md), [configuration](docs/configuration.md), [upgrading](docs/upgrading.md).
+Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in [docs/](docs)): [getting started](docs/getting-started.md), per-database guides for [PostgreSQL](docs/databases/postgresql.md), [MySQL and MariaDB](docs/databases/mysql.md), [Redis](docs/databases/redis.md), [ClickHouse](docs/databases/clickhouse.md), [SQL Server](docs/databases/sqlserver.md) and [MongoDB/TLS](docs/databases/mongodb.md), [configuration](docs/configuration.md), [upgrading](docs/upgrading.md).
 
 ## Supported databases
 
@@ -28,6 +28,7 @@ Full documentation: https://hasirciogluhq.github.io/xdatabase-proxy/ (sources in
 | KeyDB | `keydb` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real KeyDB 6.3 |
 | Dragonfly | `dragonfly` or `redis` | Same as Redis, Services keep the label `redis` | ✅ Supported, e2e-tested with real Dragonfly 2.2 |
 | ClickHouse (native protocol) | `clickhouse` | Login in the Hello packet, and/or TLS SNI passthrough | ✅ Supported, e2e-tested with real ClickHouse |
+| SQL Server | `sqlserver` or `mssql` | Login `user.deployment[.pool]`, TLS on both sides of the proxy; "strict" connections by TLS SNI passthrough | ✅ Supported for SQL Server logins, e2e-tested with real SQL Server 2022 |
 | MongoDB, any TLS-first protocol | `mongodb`, `tls` | TLS SNI `deployment[.pool].your-domain`, passed through to the backend | ✅ Supported, e2e-tested with real MongoDB 8 (passthrough and terminate) |
 
 One proxy instance serves one `DATABASE_TYPE`. Which routing strategy (username or SNI) may reach a route is chosen by the cluster administrator with the Service label `xdatabase-proxy-routing: username | sni | all`; without it each type has a default. Details: [Routing strategies](docs/routing-strategies.md).
@@ -38,7 +39,7 @@ One proxy instance serves one `DATABASE_TYPE`. Which routing strategy (username 
 
 ## Roadmap & a promise
 
-As promised, XDatabase Proxy is no longer just a PostgreSQL router: MySQL, MariaDB, Redis, ClickHouse, MongoDB and any TLS-first protocol are now in, along with SNI routing and TLS termination or passthrough.
+As promised, XDatabase Proxy is no longer just a PostgreSQL router: MySQL, MariaDB, Redis, ClickHouse, SQL Server, MongoDB and any TLS-first protocol are now in, along with SNI routing and TLS termination or passthrough.
 
 And here is a new promise: if I make it, this will grow into a truly universal database proxy. Every top-tier database will get first-class support, and the goal is for it to become an indispensable tool for platforms.
 
@@ -51,12 +52,13 @@ Next up: wider real-world testing of the PostgreSQL-compatible and ClickHouse pa
 | PostgreSQL wire protocol | Small bounded reader for the startup phase only; everything after it is copied untouched |
 | MySQL / MariaDB login | The proxy greets the client, then lets it prove its password to the real server; it never decides about a password |
 | Redis / ClickHouse login | Small bounded readers for the first `AUTH`/`HELLO` command and the native Hello packet |
+| SQL Server login | Small bounded reader for PRELOGIN and LOGIN7, with TLS inside TDS packets |
 | SNI | ClientHello peeked with [`rustls`](https://github.com/rustls/rustls), then passed through or terminated |
 | Kubernetes | [`kube`](https://github.com/kube-rs/kube) watcher with a route index (no polling, O(1) lookup) |
 | Logging | `tracing` (JSON) |
 | TLS | `rustls` with `aws-lc-rs`, self-signed ECDSA P-256 generated on demand, TLS ≥ 1.2 |
 
-Written in Rust. `src/` holds one module per concern (`server`, `stream`, `postgres`, `mysql`, `gateway`, `protocol`, `route`, `discovery`, `tls`, `certstore`, `config`, `health`, `logging`), `tests/` the integration tests.
+Written in Rust. `src/` holds one module per concern (`server`, `stream`, `postgres`, `mysql`, `sqlserver`, `gateway`, `protocol`, `route`, `discovery`, `tls`, `certstore`, `config`, `health`, `logging`), `tests/` the integration tests.
 
 ## Deployment
 
@@ -82,7 +84,7 @@ Pin the image to a version tag (`X.Y.Z` or `X.Y`; image tags have no `v`) or dig
 <!-- x-release-please-start-version -->
 ```bash
 docker run -p 5432:5432 -e STATIC_BACKENDS="db1=db.internal:5432,db1.pool=db.internal:6432" \
-  ghcr.io/hasirciogluhq/xdatabase-proxy:2.3.0
+  ghcr.io/hasirciogluhq/xdatabase-proxy:2.4.0
 ```
 <!-- x-release-please-end -->
 
@@ -95,7 +97,7 @@ Label a Service and it becomes routable:
 | Label | Meaning |
 | --- | --- |
 | `xdatabase-proxy-enabled: "true"` | opt in |
-| `xdatabase-proxy-database-type: postgresql` | protocol, must equal the proxy's `DATABASE_TYPE` (`postgresql`, `mysql`, `redis`, `clickhouse`, `mongodb`, `tls`) |
+| `xdatabase-proxy-database-type: postgresql` | protocol, must equal the proxy's `DATABASE_TYPE` (`postgresql`, `mysql`, `redis`, `clickhouse`, `sqlserver`, `mongodb`, `tls`) |
 | `xdatabase-proxy-deployment-id: <id>` | routing key |
 | `xdatabase-proxy-pooled: "true"` | pooled endpoint (default `false`) |
 | `xdatabase-proxy-destination-port: <port or name>` | optional, defaults to the first port; a value matching no port is an error |
@@ -107,8 +109,8 @@ If several Services share a route, the one with the lowest `namespace/name` wins
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_TYPE` | `postgresql` | `postgresql` (or a compatible product name), `mysql`, `mariadb`, `tidb`, `redis` (or `valkey`, `keydb`, `dragonfly`), `clickhouse`, `mongodb`, `tls` |
-| `SNI_TLS_MODE` | `passthrough` | `passthrough` or `terminate` for SNI routes (not for `postgresql` and `mysql`); `terminate` needs `TLS_ENABLED=true` |
+| `DATABASE_TYPE` | `postgresql` | `postgresql` (or a compatible product name), `mysql`, `mariadb`, `tidb`, `redis` (or `valkey`, `keydb`, `dragonfly`), `clickhouse`, `sqlserver`, `mongodb`, `tls` |
+| `SNI_TLS_MODE` | `passthrough` | `passthrough` or `terminate` for SNI routes (not for `postgresql`, `mysql` and `sqlserver`); `terminate` needs `TLS_ENABLED=true` |
 | `PROXY_START_PORT` | `5432` | Listener port |
 | `HEALTH_SERVER_PORT` | `8080` | `/health` (liveness), `/ready` (readiness) |
 | `DEBUG` | `false` | Debug logging |
@@ -124,8 +126,8 @@ If several Services share a route, the one with the lowest `namespace/name` wins
 | `TLS_MODE` | auto | `file` (if `TLS_CERT_FILE`), `kubernetes` (if `TLS_SECRET_NAME`), else `memory` |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | – | Certificate files |
 | `TLS_SECRET_NAME` | – | `kubernetes.io/tls` Secret (created if missing) |
+| `BACKEND_TLS_CA_FILE` | – | Certificate authorities (PEM file) to check the backends of `mysql`, `mariadb`, `tidb` and `sqlserver` with; empty accepts any certificate |
 | `TLS_AUTO_GENERATE` | `true` | Generate a self-signed cert when none exists |
-| `BACKEND_TLS_CA_FILE` | – | MySQL and MariaDB: verify backend certificates with this authority (PEM). Without it any certificate is accepted |
 | `TLS_RENEWAL_THRESHOLD_DAYS` | `30` | Re-issue **our own** self-signed cert this long before expiry; certificates you provide are never replaced |
 
 Certificates are re-checked every 6 hours and hot-swapped, so cert-manager rotations need no restart.
@@ -133,7 +135,7 @@ Certificates are re-checked every 6 hours and hot-swapped, so cert-manager rotat
 ## Hardening
 
 - Startup packets are size-limited (10 kB), startup has a 10 s deadline, negotiation attempts are capped (no recursion).
-- MySQL/Redis/ClickHouse logins and TLS ClientHellos are read with fixed size limits and a 10 s deadline.
+- MySQL/Redis/ClickHouse/SQL Server logins and TLS ClientHellos are read with fixed size limits and a 10 s deadline.
 - Connection cap, graceful shutdown: on SIGTERM the listener closes and sessions get 25 s to finish.
 - Startup parameters and passwords are never logged.
 - Memory-safe Rust, `unsafe` is forbidden in this crate. The parsers of untrusted bytes are property tested with proptest and model checked with [Kani](https://github.com/model-checking/kani).
@@ -154,7 +156,7 @@ scripts/e2e.sh              # real databases in Docker
 scripts/local-deploy.sh     # build, load and deploy to a local cluster
 ```
 
-CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, MySQL, MariaDB, TiDB, Redis, Valkey, KeyDB, Dragonfly, ClickHouse and MongoDB.
+CI (`.github/workflows/ci.yaml`): format, Clippy, tests, Kani proofs, `cargo audit`, manifest rendering, image build + scan, and `scripts/e2e.sh` as a matrix job against real PostgreSQL, MySQL, MariaDB, TiDB, Redis, Valkey, KeyDB, Dragonfly, ClickHouse, SQL Server and MongoDB.
 
 ## Releases
 

@@ -1,7 +1,7 @@
 ---
 title: MySQL and MariaDB
 parent: Databases
-nav_order: 5
+nav_order: 6
 ---
 
 # MySQL and MariaDB

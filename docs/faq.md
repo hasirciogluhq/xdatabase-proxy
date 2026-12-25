@@ -30,7 +30,7 @@ With your own certificate whose names match the host clients use. The default se
 Only through SNI passthrough, where TLS reaches the backend untouched. When the proxy terminates TLS it does not request client certificates.
 
 **Is traffic encrypted between proxy and database?**
-With SNI passthrough, and for MySQL and MariaDB when the client uses TLS and the backend offers it. Otherwise the proxy terminates TLS and the backend hop is plain TCP.
+With SNI passthrough, for SQL Server, and for MySQL and MariaDB when the client uses TLS and the backend offers it. Otherwise the proxy terminates TLS and the backend hop is plain TCP.
 
 **Why does psql's Ctrl+C not cancel my query?**
 PostgreSQL sends cancellation on a new connection that carries only a process id and secret, no user, so it cannot be routed. Use `statement_timeout` or `pg_cancel_backend()`. Ctrl+C in MySQL clients does not work either, see [MySQL limits](databases/mysql.md#limits).

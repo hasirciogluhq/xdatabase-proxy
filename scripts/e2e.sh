@@ -8,6 +8,8 @@
 #
 #   scripts/e2e.sh                        # postgres, mysql, mariadb, tidb, redis, valkey, keydb, dragonfly, clickhouse, mongodb
 #   E2E_ONLY="postgres redis" scripts/e2e.sh
+#   E2E_ONLY=sqlserver scripts/e2e.sh     # opt-in: starts the Developer edition of SQL Server, which
+#                                         # accepts Microsoft's licence for it (see docs/development.md)
 #
 # E2E_BINARY=path uses an existing static linux binary instead of building one.
 #
@@ -23,6 +25,7 @@
 #   E2E_DRAGONFLY_IMAGE  Dragonfly server (default docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1); the CLI is redis-cli from E2E_REDIS_IMAGE
 #   E2E_CH_IMAGE     ClickHouse server and clickhouse-client (default clickhouse/clickhouse-server:latest-alpine)
 #   E2E_MONGO_IMAGE  MongoDB server and mongosh (default mongo:8)
+#   E2E_MSSQL_IMAGE  SQL Server and sqlcmd, linux/amd64 only (default mcr.microsoft.com/mssql/server:2022-latest)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,6 +40,7 @@ KEYDB_IMAGE=${E2E_KEYDB_IMAGE:-eqalpha/keydb:alpine}
 DRAGONFLY_IMAGE=${E2E_DRAGONFLY_IMAGE:-docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1}
 CH_IMAGE=${E2E_CH_IMAGE:-clickhouse/clickhouse-server:latest-alpine}
 MONGO_IMAGE=${E2E_MONGO_IMAGE:-mongo:8}
+MSSQL_IMAGE=${E2E_MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}
 ONLY=${E2E_ONLY:-"postgres mysql mariadb tidb redis valkey keydb dragonfly clickhouse mongodb"}
 ALIASES=() # extra "docker run" args for the next proxy (network aliases used as SNI host names, published ports, files)
 
@@ -403,6 +407,66 @@ test_clickhouse() {
   check_fails "unknown deployment is rejected" "Connection reset" "${ch[@]}" --user default.nope -q "select 1"
 }
 
+test_sqlserver() {
+  echo "== sqlserver ($MSSQL_IMAGE)"
+  # Two servers with different passwords, so that a wrong route cannot go unnoticed. b has a configured
+  # certificate, a makes one up. ACCEPT_EULA accepts
+  # the licence of the free Developer edition (MSSQL_PID).
+  local a=sec-sqlserver-a b=sec-sqlserver-b proxy=sec-sqlserver-proxy small=sec-sqlserver-small ca=sec-sqlserver-ca
+  local sqlcmd=/opt/mssql-tools18/bin/sqlcmd name
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$b" -addext "subjectAltName=DNS:$b" -addext basicConstraints=critical,CA:FALSE \
+    -keyout "$WORK/mssql.key" -out "$WORK/mssql.crt" >/dev/null 2>&1 || { echo "openssl failed"; return 1; }
+  printf '[network]\ntlscert = /tls/mssql.crt\ntlskey = /tls/mssql.key\n' > "$WORK/mssql.conf"
+  chmod 644 "$WORK/mssql.key" "$WORK/mssql.crt" "$WORK/mssql.conf"
+  local env=(-e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2000 --memory 2500m -p 127.0.0.1::1433
+    --restart on-failure:3) # the server sometimes dies while it starts for the first time
+  run_bg "$a" "$MSSQL_IMAGE" "${env[@]}" -e MSSQL_SA_PASSWORD=Admin-pw-a-5f1c "$MSSQL_IMAGE" || return 1
+  run_bg "$b" "$MSSQL_IMAGE" "${env[@]}" -e MSSQL_SA_PASSWORD=Admin-pw-b-93de -v "$WORK/mssql.conf:/var/opt/mssql/mssql.conf:ro" \
+    -v "$WORK/mssql.key:/tls/mssql.key:ro" -v "$WORK/mssql.crt:/tls/mssql.crt:ro" "$MSSQL_IMAGE" || return 1
+  for name in a b; do
+    local password=Admin-pw-a-5f1c; [ "$name" = a ] || password=Admin-pw-b-93de
+    wait_for "sec-sqlserver-$name" "sec-sqlserver-$name" \
+      docker exec "sec-sqlserver-$name" "$sqlcmd" -C -S localhost -U sa -P "$password" -b -Q "select 1" || return 1
+  done
+
+  local routes="a=$a:1433,a.pool=$b:1433,b=$b:1433"
+  local penv=(DATABASE_TYPE=sqlserver STATIC_BACKENDS="$routes" PROXY_START_PORT=1433 DEBUG=true)
+  ALIASES=(-p 127.0.0.1::1433 --network-alias b.sql.example.com)
+  start_proxy "$proxy" "${penv[@]}" && start_proxy "$small" "${penv[@]}" MAX_CONNECTIONS=3
+  local started=$?
+  ALIASES=(-v "$WORK/mssql.crt:/ca.pem:ro")
+  [ "$started" -eq 0 ] && start_proxy "$ca" "${penv[@]}" BACKEND_TLS_CA_FILE=/ca.pem
+  started=$?
+  ALIASES=()
+  [ "$started" -eq 0 ] || return 1
+
+  # sql HOST USER PASSWORD QUERY [sqlcmd args...] : the sqlcmd in a, which trusts any certificate (-C)
+  sql() { docker exec "$a" "$sqlcmd" -S "$1" -U "$2" -P "$3" -Q "set nocount on; $4" -C -b -y0 "${@:5}"; }
+  local who="select suser_sname() + '@' + cast(serverproperty('MachineName') as varchar) + ' encrypted=' + encrypt_option from sys.dm_exec_connections where session_id = @@spid"
+  local id_a id_b
+  id_a=$(docker exec "$a" hostname) id_b=$(docker exec "$b" hostname)
+  check "login routes and user suffix is stripped" "sa@$id_a encrypted=TRUE" sql "$proxy" sa.a Admin-pw-a-5f1c "$who"
+  check "client without mandatory encryption gets it anyway" "sa@$id_a encrypted=TRUE" sql "$proxy" sa.a Admin-pw-a-5f1c "$who" -No
+  check "pooled route (.pool)" "sa@$id_b" sql "$proxy" sa.a.pool Admin-pw-b-93de "$who"
+  check "host name routes a login without deployment" "sa@$id_b" sql b.sql.example.com sa Admin-pw-b-93de "$who"
+  check "MARS" "sa@$id_a" sql "$proxy" sa.a Admin-pw-a-5f1c "$who" -M
+  check "large packets and a large result" "4000000" sql "$proxy" sa.a Admin-pw-a-5f1c \
+    "declare @t nvarchar(max) = replicate(cast('x' as nvarchar(max)), 4000000); select len(@t); select @t" -a 32767
+  check_fails "the server's own login error arrives" "Login failed for user 'sa'." sql "$proxy" sa.a wrong "select 1"
+  check_fails "unknown deployment is rejected" "no backend for this user" sql "$proxy" sa.nope Admin-pw-a-5f1c "select 1"
+  check_fails "login without deployment is rejected" "no backend for this user" sql "$proxy" sa Admin-pw-a-5f1c "select 1"
+  check "BACKEND_TLS_CA_FILE accepts the certificate it covers" "sa@$id_b" sql "$ca" sa.b Admin-pw-b-93de "$who"
+  check_fails "BACKEND_TLS_CA_FILE refuses any other" "backend unavailable" sql "$ca" sa.a Admin-pw-a-5f1c "$who"
+  # SQL Server on Linux refuses strict connections (error 17821), so its log is the only proof that they arrive.
+  strict() { sql b.sql.example.com sa Admin-pw-b-93de "select 1" -Ns >/dev/null 2>&1; docker logs "$b" 2>&1; }
+  check "strict encryption is passed through by host name" "Error: 17821" strict
+
+  port() { docker port "$1" 1433/tcp | head -1 | sed 's/.*://'; }
+  echo "== sqlserver security"
+  python3 scripts/e2e_sqlserver_security.py --proxy "$(port "$proxy")" --small "$(port "$small")" --small-limit 3 \
+    --a "$(port "$a")" --b "$(port "$b")" --proxy-container "$proxy" --small-container "$small" --b-container "$b"
+}
+
 for t in $ONLY; do
   case $t in
     postgres|postgresql) test_postgres || FAILED=1 ;;
@@ -415,6 +479,7 @@ for t in $ONLY; do
     dragonfly) test_dragonfly || FAILED=1 ;;
     clickhouse) test_clickhouse || FAILED=1 ;;
     mongodb|mongo) test_mongodb || FAILED=1 ;;
+    sqlserver|mssql) test_sqlserver || FAILED=1 ;;
     *) echo "unknown test set: $t"; FAILED=1 ;;
   esac
 done

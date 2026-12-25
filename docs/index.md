@@ -22,6 +22,8 @@ Version changes and upgrade checks are in [Upgrading](upgrading.md).
 | PostgreSQL | postgresql | Login `user.deployment[.pool]`, optionally TLS server name | [PostgreSQL](databases/postgresql.md) |
 | CockroachDB, YugabyteDB, TimescaleDB, Citus, Greenplum, QuestDB, CrateDB | product name or postgresql | Same as PostgreSQL | [PostgreSQL](databases/postgresql.md#postgresql-compatible-databases) |
 | Redis | redis | `AUTH user.deployment[.pool] …` and/or TLS server name | [Redis](databases/redis.md) |
+| Valkey | valkey or redis | Same as Redis | [Redis](databases/redis.md) |
+| KeyDB | keydb or redis | Same as Redis | [Redis](databases/redis.md) |
 | ClickHouse (native protocol) | clickhouse | User in the Hello packet and/or TLS server name | [ClickHouse](databases/clickhouse.md) |
 | Neo4j (Bolt) | neo4j | Login `user.deployment[.pool]` and/or TLS server name | [Neo4j](databases/neo4j.md) |
 | MongoDB | mongodb | TLS server name only | [MongoDB and TLS](databases/mongodb.md) |

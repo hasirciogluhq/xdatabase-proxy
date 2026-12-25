@@ -27,7 +27,8 @@ impl DatabaseType {
             "cockroachdb" | "yugabytedb" | "timescaledb" | "citus" | "greenplum" | "questdb" | "cratedb" => {
                 Self::Postgresql
             }
-            "redis" => Self::Redis,
+            // Same here, with the label redis.
+            "redis" | "valkey" | "keydb" => Self::Redis,
             "clickhouse" => Self::Clickhouse,
             "neo4j" => Self::Neo4j,
             "mongodb" => Self::Mongodb,
@@ -287,6 +288,8 @@ mod tests {
             ("cratedb", Postgresql, true),
             ("mongodb", Mongodb, false),
             ("redis", Redis, true),
+            ("Valkey", Redis, true),
+            ("KeyDB", Redis, true),
             ("clickhouse", Clickhouse, true),
             ("Neo4j", Neo4j, true),
             ("tls", Tls, false),

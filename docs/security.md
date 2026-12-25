@@ -27,6 +27,8 @@ The proxy sits on a network edge and talks to unauthenticated clients before any
 
 The crate forbids `unsafe` code. The parsers of the first message (PostgreSQL, Redis, ClickHouse, Neo4j, TLS record, login and host names) are model checked with Kani for bounded inputs and property tested with proptest: no input makes them panic, read out of bounds or accept more than the limits above.
 
+The end-to-end tests also attack real Redis, Valkey and KeyDB servers through the proxy: wrong and missing logins, users who try to get more rights, routes that do not exist, malformed, slow and too many connections, and a search for passwords in the debug log. See [Development](development.md#security-tests).
+
 ## Kubernetes permissions
 
 The base RBAC grants:

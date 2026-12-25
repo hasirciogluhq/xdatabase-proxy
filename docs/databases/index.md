@@ -13,6 +13,8 @@ One page per protocol: how clients connect, what the proxy reads and rewrites, w
 | [PostgreSQL](postgresql.md) | postgresql | yes, StartupMessage | yes, if the label allows it | username | unit tests and e2e with real PostgreSQL 17/18 |
 | [PostgreSQL-compatible](postgresql.md#postgresql-compatible-databases) | cockroachdb, yugabytedb, timescaledb, citus, greenplum, questdb, cratedb | yes | yes, if allowed | username | same code path, not run against the real products |
 | [Redis](redis.md) | redis | yes, AUTH or HELLO … AUTH | yes | username and sni | unit tests and e2e with real Redis |
+| [Valkey](redis.md) | valkey or redis | yes, same as Redis | yes | username and sni | same code path as Redis, e2e with real Valkey 8 |
+| [KeyDB](redis.md) | keydb or redis | yes, same as Redis | yes | username and sni | same code path as Redis, e2e with real KeyDB 6.3 |
 | [ClickHouse](clickhouse.md) | clickhouse | yes, native Hello packet | yes | username and sni | unit tests and e2e with real ClickHouse |
 | [Neo4j](neo4j.md) | neo4j | yes, Bolt HELLO or LOGON | yes | username and sni | unit tests and e2e with real Neo4j 5 Community |
 | [MongoDB](mongodb.md) | mongodb | no | yes, required | sni | e2e with real MongoDB 8 (passthrough and terminate) |

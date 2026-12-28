@@ -5,7 +5,7 @@
 # (cross-compiled on the runner with a warm cache, much faster than compiling here).
 ARG SRC=build
 
-FROM rust:1.97-alpine AS build
+FROM rust:1.100-alpine AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
